@@ -228,7 +228,7 @@ guardrails ([[security-guardrails]]: MCP shell/file tools judged like the built-
 credential-store reads only via `maple-secret`, secret printing, secrets in written
 text, add-time OSV/reputation/necessity checks), worktree
 placement, hand-written dependency versions, the cwd/push/clean shell
-hazards and the loop budget; `scrub-secrets` redacts tool output. The
+hazards and the loop budget; `scrub-secrets` redacts tool output. An opt-in beta Stop hook, `claimed-green` ([[claimed-green]], D088), checks "gate X is green" claims against the gate ledger. The
 template registers none of them: its `.claude/settings.json` holds only the
 SessionStart branch echo, and `check-hook-wiring.mjs` (fast tier) fails any
 project copy. Lint, size caps and types run at commit and in the gate tiers,

@@ -149,7 +149,7 @@ export function validateConfig(config) {
   }
   checkNoExtraKeys(
     config,
-    ["$schema", "project", "repo", "worktrees", "docs", "ci", "lint", "sizeCaps", "errorTracker", "loops", "hooks", "jev", "quality", "predeploy", "deps", "supabase", "officeci", "gate", "security"],
+    ["$schema", "project", "repo", "worktrees", "docs", "ci", "lint", "sizeCaps", "errorTracker", "loops", "hooks", "jev", "quality", "predeploy", "deps", "supabase", "officeci", "gate", "security", "claimedGreen"],
     "root",
     errors
   );
@@ -500,6 +500,19 @@ export function validateConfig(config) {
       checkNoExtraKeys(config.officeci, ["url"], "officeci", errors);
       const u = config.officeci.url;
       if (u !== undefined && !(typeof u === "string" && /^https?:\/\/[^\s/]+\S*$/i.test(u))) errors.push("officeci.url: must be an http(s) URL");
+    }
+  }
+
+  // ---- claimedGreen (BETA, opt-in Stop hook; docs/claimed-green.md) ----
+  if (config.claimedGreen !== undefined) {
+    const cg = config.claimedGreen;
+    if (!isPlainObject(cg)) {
+      errors.push("claimedGreen: must be an object");
+    } else {
+      checkNoExtraKeys(cg, ["mode", "gates", "ledger", "events"], "claimedGreen", errors);
+      if (cg.mode !== undefined && cg.mode !== "warn" && cg.mode !== "block") errors.push("claimedGreen.mode: must be warn or block");
+      if (cg.gates !== undefined && !(Array.isArray(cg.gates) && cg.gates.every((g) => typeof g === "string" && g.length > 0))) errors.push("claimedGreen.gates: must be an array of non-empty strings");
+      for (const k of ["ledger", "events"]) if (cg[k] !== undefined && !(typeof cg[k] === "string" && cg[k].length > 0)) errors.push(`claimedGreen.${k}: must be a non-empty string`);
     }
   }
 

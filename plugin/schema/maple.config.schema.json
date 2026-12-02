@@ -425,6 +425,18 @@
       }
     },
 
+    "claimedGreen": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "plugin extension (BETA, opt-in) - the claimed-green Stop hook (docs/claimed-green.md). Absent = fully inert. When the last assistant message claims a listed gate is green but the gate ledger has no passing row for the current HEAD, warn (or block once).",
+      "properties": {
+        "mode": { "enum": ["warn", "block"], "description": "warn (default) or block (once per stop)." },
+        "gates": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Gate names to watch, e.g. [\"ci:local\", \"predeploy\"]." },
+        "ledger": { "type": "string", "minLength": 1, "description": "Gate run ledger (JSONL), default .maple/gate-runs.jsonl, relative to the git toplevel." },
+        "events": { "type": "string", "minLength": 1, "description": "Claim events log (JSONL), default .maple/claimed-green-events.jsonl." }
+      }
+    },
+
     "officeci": {
       "type": "object",
       "additionalProperties": false,

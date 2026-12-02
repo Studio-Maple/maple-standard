@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D088 | 2026-12-02 | claimed-green Stop hook: opt-in beta that checks 'gate is green' claims against the gate ledger
+Owner-approved 2026-12-02, beta, review 2026-12-09. A Stop hook (plugin/hooks/claimed-green.mjs) active only when maple.config.json has a claimedGreen block; when the last assistant message claims a listed gate green but the ledger has no passing row for HEAD it warns or blocks once, and logs an event. First consumer: the Caller (EasyCall) project. Detail: docs/claimed-green.md.
+
 ## D087 | 2026-11-27 | Fast lane is per deploy target: staging by default, production owner-only
 Amends D076. predeploy.fastLane.targets maps each deploy target (a deployGuard pattern's target label; unlabeled = production) to default | owner-only | off. Debts, permits and rollbacks are per target, so a staging debt never blocks or vouches for production, which still needs the full stamp for its exact HEAD unless an owner-approved production permit exists. Allow/deny lists stay shared (migrations denied everywhere). Absent targets = today's single lane. Owner policy 2026-11-27.
 

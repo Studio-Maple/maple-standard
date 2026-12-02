@@ -1,8 +1,31 @@
 {
-  "generated": "2026-11-19",
+  "generated": "2026-12-02",
   "generator": "plugin/scripts/docs/generate-docs-index.mjs",
   "description": "Machine-readable map of docs/**/*.md preambles (OKF v0.1 frontmatter or legacy prose — docs/decisions.md D010). Regenerate after any preamble/description change: run this script (or check-docs-drift.mjs --fix).",
   "files": [
+    {
+      "path": "docs/claimed-green.md",
+      "title": "claimed-green Stop hook (beta)",
+      "topic": "root",
+      "audience": "anyone enabling it in a project, or reading its events to judge whether it earns a place",
+      "authoritative_for": [
+        "the claimed-green hook's behavior",
+        "config block",
+        "ledger and events formats",
+        "and known limits"
+      ],
+      "anchor_type": "code",
+      "anchor_paths": [
+        "plugin/hooks/claimed-green.mjs",
+        "plugin/hooks/hooks.json",
+        "plugin/scripts/hooks/claimed-green.test.mjs"
+      ],
+      "related": [
+        "decisions",
+        "quality",
+        "predeploy-gate"
+      ]
+    },
     {
       "path": "docs/decisions.md",
       "title": "Decisions",
@@ -199,7 +222,8 @@
         "../CLAUDE.md",
         "docker",
         "predeploy-gate",
-        "security-guardrails"
+        "security-guardrails",
+        "claimed-green"
       ]
     },
     {

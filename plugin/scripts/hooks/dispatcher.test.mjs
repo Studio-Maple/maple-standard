@@ -119,7 +119,7 @@ try {
     assert.equal(call(sh("ls"), { cwd: root }).status, 0, "one-shot: the next call is allowed");
   });
 
-  t("hooks.json: ONE PreToolUse command (the dispatcher), scrub-secrets on PostToolUse, nothing else per-turn", () => {
+  t("hooks.json: ONE PreToolUse command (the dispatcher), scrub-secrets on PostToolUse, nothing else per-turn but the opt-in claimed-green Stop hook", () => {
     const h = JSON.parse(readFileSync(join(HERE, "..", "..", "hooks", "hooks.json"), "utf8")).hooks;
     const cmds = (ev) => (h[ev] ?? []).flatMap((e) => e.hooks.map((x) => x.command));
     assert.equal(cmds("PreToolUse").length, 1);
@@ -129,9 +129,10 @@ try {
     assert.equal(cmds("PostToolUse").length, 1);
     assert.match(cmds("PostToolUse")[0], /scrub-secrets/);
     assert.match(h.PostToolUse[0].matcher, /PowerShell/);
-    assert.equal(h.Stop, undefined);
+    assert.equal(cmds("Stop").length, 1); // claimed-green (D088): opt-in beta, inert without a claimedGreen config key
+    assert.match(cmds("Stop")[0], /hooks\/claimed-green\.mjs/);
     assert.equal(h.SessionStart, undefined);
-    assert.deepEqual(Object.keys(h).sort(), ["PostToolUse", "PreToolUse", "SubagentStop"]);
+    assert.deepEqual(Object.keys(h).sort(), ["PostToolUse", "PreToolUse", "Stop", "SubagentStop"]);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
