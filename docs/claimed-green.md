@@ -11,7 +11,7 @@ code: [plugin/hooks/claimed-green.mjs, plugin/hooks/hooks.json, plugin/scripts/h
 # claimed-green Stop hook (beta)
 
 > **Status:** beta, opt-in. Owner-approved 2026-12-02 ([[decisions]] D088); **review 2026-12-09**. First and only
-> consumer: the Caller (EasyCall) project. Related: [[quality]] (hook matrix), [[predeploy-gate]].
+> consumer: a single consuming project. Related: [[quality]] (hook matrix), [[predeploy-gate]].
 
 A session sometimes tells the owner "ci:local is green" when no passing run of that gate exists for the commit it is
 on. This Stop hook checks the claim against the gate's own ledger and warns (or blocks once).
