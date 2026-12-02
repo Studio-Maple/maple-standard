@@ -6,7 +6,7 @@ tags: [hooks, gates, beta]
 timestamp: 2026-12-02
 audience: anyone enabling it in a project, or reading its events to judge whether it earns a place
 authoritative_for: [the claimed-green hook's behavior, config block, ledger and events formats, and known limits]
-code: [plugin/hooks/claimed-green.mjs, plugin/hooks/hooks.json, plugin/scripts/hooks/claimed-green.test.mjs]
+code: [plugin/hooks/claimed-green.mjs, plugin/hooks/hooks.json, plugin/scripts/hooks/claimed-green.test.mjs, plugin/scripts/predeploy/claimed-green-ledger.mjs, plugin/scripts/predeploy/claimed-green-ledger.test.mjs]
 ---
 # claimed-green Stop hook (beta)
 
@@ -29,7 +29,7 @@ Add a block to the project's `maple.config.json`. **No `claimedGreen` key = the 
 }
 ```
 
-`mode` is `warn` (default) or `block`; `ledger` and `events` default to the paths above, relative to the git toplevel of
+`mode` (`warn` or `block`) and `gates` are required (schema and `validate-config.mjs`); `ledger` and `events` default to the paths above, relative to the git toplevel of
 the hook's cwd (so a worktree uses its own `.maple/`; `.maple/` is gitignored by the plugin).
 
 ## What it does on each Stop
@@ -48,6 +48,15 @@ the hook's cwd (so a worktree uses its own `.maple/`; `.maple/` is gitignored by
    prints `{"decision":"block","reason": ...}` with the same lines plus "Re-run the gate through its recorder or
    correct the claim." If `stop_hook_active` is true it only warns, so a session is never trapped.
 
+## The predeploy gate records itself
+
+The plugin ships the predeploy runner (`plugin/scripts/predeploy/run.mjs`). When `gates` includes `"predeploy"`, every FULL run of it
+appends `{gate:"predeploy", head, exit, ts, logPath (the run report), cwd}` to the ledger after it finishes
+(`claimed-green-ledger.mjs`). Exit code and output are untouched; a write error goes to stderr and is ignored. Not
+recorded: `prune`/`doctor`/`preflight`, `--list`, `--live`, and subset (`--check`) or `--allow-dirty` runs, because those cannot
+support a "predeploy is green" claim. Other gates (e.g. `ci:local`) must be recorded by the project; the hook itself
+never imports or runs project code.
+
 ## Fail open
 
 Unparseable input, a missing or malformed transcript, config or ledger, no git repo, or any exception: message to
@@ -60,7 +69,7 @@ stderr, exit 0, no block. The hook reads only the transcript, `maple.config.json
   matches; "ci:local, which did not pass" is caught only when the negation sits right before the claim word.
 - Only the first claim per gate per message is recorded. Only gates listed in `gates` are watched.
 - Hebrew `עבר` also means "past": a match needs the gate name within 60 characters, but false positives are possible.
-- The hook does not write the ledger. Something (a gate recorder) must append rows; with none, every claim is `no-run`.
+- The hook does not write the ledger. Only the plugin predeploy runner records itself; any other gate needs its own recorder, or every claim about it is `no-run`.
 
 ## Review 2026-12-09
 

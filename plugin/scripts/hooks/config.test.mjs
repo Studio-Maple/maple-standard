@@ -4,7 +4,7 @@
 // from inside a linked worktree never nests. Plain node, non-zero on failure.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -89,6 +89,26 @@ await t("security-mode: warn by default, enforceAfter flips, per-control overrid
   assert.equal(controlMode({ security: { controls: { secretWrite: "off" } } }, "secretWrite", now), "off");
   assert.equal(controlMode({ security: { mode: "warn" } }, "credentialStore", now), "enforce");
   assert.equal(controlMode(null, "secretShell", now), "enforce");
+});
+
+await t("claimedGreen block validates: mode and gates required, ledger/events optional strings, no unknown keys", () => {
+  const ok = { mode: "warn", gates: ["ci:local", "predeploy"] };
+  assert.deepEqual(validateConfig({ ...base, claimedGreen: ok }), []);
+  assert.deepEqual(validateConfig({ ...base, claimedGreen: { ...ok, mode: "block", ledger: ".maple/g.jsonl", events: ".maple/e.jsonl" } }), []);
+  const bad = (cg) => validateConfig({ ...base, claimedGreen: cg }).join("\n");
+  assert.match(bad({ gates: ["x"] }), /claimedGreen\.mode/);
+  assert.match(bad({ mode: "warn" }), /claimedGreen\.gates/);
+  assert.match(bad({ mode: "loud", gates: ["x"] }), /claimedGreen\.mode/);
+  assert.match(bad({ mode: "warn", gates: "x" }), /claimedGreen\.gates/);
+  assert.match(bad({ mode: "warn", gates: [""] }), /claimedGreen\.gates/);
+  assert.match(bad({ ...ok, ledger: 5 }), /claimedGreen\.ledger/);
+  assert.match(bad({ ...ok, events: "" }), /claimedGreen\.events/);
+  assert.ok(bad({ ...ok, extra: 1 }).length > 0);
+  assert.ok(validateConfig({ ...base, claimedGreen: "yes" }).length > 0);
+  const schema = JSON.parse(readFileSync(join(HERE, "..", "..", "schema", "maple.config.schema.json"), "utf8")).properties.claimedGreen;
+  assert.deepEqual(schema.required, ["mode", "gates"]);
+  assert.deepEqual(schema.properties.mode.enum, ["warn", "block"]);
+  assert.deepEqual(Object.keys(schema.properties).sort(), ["events", "gates", "ledger", "mode"]);
 });
 
 console.log(`\n${n} config checks passed`);

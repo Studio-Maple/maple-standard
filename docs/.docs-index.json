@@ -18,7 +18,9 @@
       "anchor_paths": [
         "plugin/hooks/claimed-green.mjs",
         "plugin/hooks/hooks.json",
-        "plugin/scripts/hooks/claimed-green.test.mjs"
+        "plugin/scripts/hooks/claimed-green.test.mjs",
+        "plugin/scripts/predeploy/claimed-green-ledger.mjs",
+        "plugin/scripts/predeploy/claimed-green-ledger.test.mjs"
       ],
       "related": [
         "decisions",

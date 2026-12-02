@@ -510,8 +510,8 @@ export function validateConfig(config) {
       errors.push("claimedGreen: must be an object");
     } else {
       checkNoExtraKeys(cg, ["mode", "gates", "ledger", "events"], "claimedGreen", errors);
-      if (cg.mode !== undefined && cg.mode !== "warn" && cg.mode !== "block") errors.push("claimedGreen.mode: must be warn or block");
-      if (cg.gates !== undefined && !(Array.isArray(cg.gates) && cg.gates.every((g) => typeof g === "string" && g.length > 0))) errors.push("claimedGreen.gates: must be an array of non-empty strings");
+      if (cg.mode !== "warn" && cg.mode !== "block") errors.push("claimedGreen.mode: required, must be warn or block");
+      if (!(Array.isArray(cg.gates) && cg.gates.every((g) => typeof g === "string" && g.length > 0))) errors.push("claimedGreen.gates: required, must be an array of non-empty strings");
       for (const k of ["ledger", "events"]) if (cg[k] !== undefined && !(typeof cg[k] === "string" && cg[k].length > 0)) errors.push(`claimedGreen.${k}: must be a non-empty string`);
     }
   }

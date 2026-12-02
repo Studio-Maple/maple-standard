@@ -27,6 +27,7 @@ import { applyAllowlist, allowlistHash, loadAllowlist } from "./allowlist.mjs";
 import { applyDecisions, decisionsHash, loadDecisions, summarizeDecisions } from "./decisions.mjs";
 import { buildBaseline, evaluateImageDebt, imageDebtHash, loadImageDebt, scannedImages, trivyPins } from "./imagedebt.mjs";
 import { nativePath, shq } from "./tools.mjs";
+import { recordGateRun } from "./claimed-green-ledger.mjs";
 import { GATE_VERSION, findProjectRoot, git, headSha, loadMapleConfig, nowIso, sevRank, stateDir, trackedDirty } from "./lib.mjs";
 import { liveScanDebt, reportPath, stampPath, writeJson } from "./state.mjs";
 import { beginRun, fmtGB, finishRun, preflight, pruneCli } from "./runs.mjs";
@@ -325,5 +326,6 @@ async function gateBody({ args, today, root, pd, subset, dirty, sha, al, dl, idl
 }
 
 if (import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, "/")}` || process.argv[1]?.endsWith("run.mjs")) {
-  main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(2); });
+  const argv = process.argv.slice(2);
+  main(argv).then((c) => { recordGateRun(argv, c); process.exit(c); }, (e) => { console.error(e); process.exit(2); });
 }
