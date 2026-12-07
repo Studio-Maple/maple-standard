@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SessionStart + UserPromptSubmit + Stop hook (BETA, opt-in) - "session heartbeat". A session that declared a role listed
+// SessionStart + UserPromptSubmit + Stop + SessionEnd hook (BETA, opt-in) - "session heartbeat". A session that declared a role listed
 // in `heartbeat.roles` (via /role -> scripts/heartbeat/role.mjs) POSTs a beat to a heartbeat monitor (MapleLens, cloud),
 // at most once per `minIntervalSec`, so the owner is paged when a long-running PM / lead session goes dead.
 //
@@ -9,7 +9,8 @@
 // and this session_id has a role in .maple/session-roles.json (under the main checkout, shared by every worktree).
 // The token is NEVER read here: the beat is sent by scripts/heartbeat/send.mjs run through the sanctioned wrapper
 // `maple-secret run --env HEARTBEAT_TOKEN=<credential> -- node send.mjs` (payload on stdin). Hard 3 s budget.
-// Output: nothing, except ONE systemMessage per session the 3rd consecutive failed send. Fail OPEN everywhere.
+// SessionEnd sends ONE final beat with event "bye" (a deliberate close: the receiver pauses the monitor, no page),
+// bypassing the throttle and never warning. Output: nothing, except ONE systemMessage per session the 3rd consecutive failed send. Fail OPEN everywhere.
 // Docs: docs/heartbeat.md.
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
@@ -65,13 +66,14 @@ export function run(input, deps = {}) {
   if (!role || !cfg.roles.includes(role)) {
     return { out: null };
   }
+  const bye = input?.hook_event_name === "SessionEnd";
   const state = readState(cfg.root, sessionId);
-  if (now.getTime() - state.lastAttempt < cfg.minIntervalMs) {
+  if (!bye && now.getTime() - state.lastAttempt < cfg.minIntervalMs) {
     ev("throttled");
     return { out: null };
   }
   state.lastAttempt = now.getTime(); // stamped on the attempt: failures are throttled too
-  const payload = { monitor, sessionId, project: cfg.project, role, label, ts: now.toISOString(), event: input?.hook_event_name ?? null };
+  const payload = { monitor, sessionId, project: cfg.project, role, label, ts: now.toISOString(), event: bye ? "bye" : (input?.hook_event_name ?? null) };
   let res;
   try {
     res = (deps.send ?? spawnSender)(cfg, payload) ?? { verdict: "failed", httpStatus: null };
@@ -80,7 +82,7 @@ export function run(input, deps = {}) {
   }
   let out = null;
   if (res.verdict === "sent") state.fails = 0;
-  else if (res.verdict === "failed") {
+  else if (res.verdict === "failed" && !bye) {
     state.fails += 1;
     if (state.fails >= WARN_AFTER && !state.warned) {
       state.warned = true;

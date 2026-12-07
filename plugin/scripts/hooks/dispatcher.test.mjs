@@ -119,7 +119,7 @@ try {
     assert.equal(call(sh("ls"), { cwd: root }).status, 0, "one-shot: the next call is allowed");
   });
 
-  t("hooks.json: ONE PreToolUse command (the dispatcher), scrub-secrets on PostToolUse, nothing else per-turn but the opt-in beta hooks (claimed-green + proactivity + heartbeat Stop, reminder delivery + heartbeat on SessionStart/UserPromptSubmit)", () => {
+  t("hooks.json: ONE PreToolUse command (the dispatcher), scrub-secrets on PostToolUse, nothing else per-turn but the opt-in beta hooks (claimed-green + proactivity + heartbeat Stop, heartbeat bye on SessionEnd, reminder delivery + heartbeat on SessionStart/UserPromptSubmit)", () => {
     const h = JSON.parse(readFileSync(join(HERE, "..", "..", "hooks", "hooks.json"), "utf8")).hooks;
     const cmds = (ev) => (h[ev] ?? []).flatMap((e) => e.hooks.map((x) => x.command));
     assert.equal(cmds("PreToolUse").length, 1);
@@ -133,12 +133,14 @@ try {
     assert.match(cmds("Stop")[0], /hooks\/claimed-green\.mjs/);
     assert.match(cmds("Stop")[1], /hooks\/proactivity\.mjs/);
     assert.match(cmds("Stop")[2], /hooks\/heartbeat\.mjs/);
+    assert.equal(cmds("SessionEnd").length, 1); // heartbeat bye (D090 amendment)
+    assert.match(cmds("SessionEnd")[0], /hooks\/heartbeat\.mjs/);
     for (const ev of ["SessionStart", "UserPromptSubmit"]) {
       assert.equal(cmds(ev).length, 2);
       assert.match(cmds(ev)[0], /hooks\/reminder-delivery\.mjs/);
       assert.match(cmds(ev)[1], /hooks\/heartbeat\.mjs/);
     }
-    assert.deepEqual(Object.keys(h).sort(), ["PostToolUse", "PreToolUse", "SessionStart", "Stop", "SubagentStop", "UserPromptSubmit"]);
+    assert.deepEqual(Object.keys(h).sort(), ["PostToolUse", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "SubagentStop", "UserPromptSubmit"]);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

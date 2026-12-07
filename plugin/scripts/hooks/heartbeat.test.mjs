@@ -174,6 +174,40 @@ await t("no-credential is logged and fails open without counting toward the warn
   clean(root);
 });
 
+await t("SessionEnd sends one bye beat: same payload shape, bypasses the throttle, no warning on failure", () => {
+  const root = repo(HB()); setRole(root, "pm", "abcdef123456", "Alpha");
+  const s = stub();
+  run(input(root, { hook_event_name: "Stop" }), { send: s, now: at(0) });
+  assert.equal(run(input(root, { hook_event_name: "SessionEnd" }), { send: s, now: at(5) }).out, null); // 5 s later: inside the throttle window
+  assert.equal(s.calls.length, 2);
+  assert.deepEqual(Object.keys(s.calls[1].p), ["monitor", "sessionId", "project", "role", "label", "ts", "event"]);
+  assert.equal(s.calls[1].p.event, "bye"); assert.equal(s.calls[1].p.monitor, "proj-pm-alpha");
+  assert.deepEqual(events(root).map((e) => e.verdict), ["sent", "sent"]);
+  const bad = repo(HB()); setRole(bad, "pm");
+  const fail = () => ({ verdict: "failed", httpStatus: 500 });
+  const outs = [0, 1, 2, 3].map((i) => run(input(bad, { hook_event_name: "SessionEnd" }), { send: fail, now: at(i) }).out);
+  assert.ok(outs.every((o) => o === null)); // bye failures never warn (nobody is there to read it)
+  clean(root, bad);
+});
+await t("SessionEnd with no role / unlisted role / no config sends nothing", () => {
+  const root = repo(HB()); const s = stub();
+  run(input(root, { hook_event_name: "SessionEnd" }), { send: s });
+  setRole(root, "nested");
+  run(input(root, { hook_event_name: "SessionEnd" }), { send: s });
+  const off = repo(undefined); setRole(off, "pm");
+  run(input(off, { hook_event_name: "SessionEnd" }), { send: s });
+  assert.equal(s.calls.length, 0); assert.deepEqual(events(root), []);
+  clean(root, off);
+});
+await t("SessionEnd fails open: sender throws -> no output, failed event; real process exits 0 with no output", () => {
+  const root = repo(HB()); setRole(root, "pm");
+  assert.equal(run(input(root, { hook_event_name: "SessionEnd" }), { send: () => { throw new Error("boom"); } }).out, null);
+  assert.equal(events(root)[0].verdict, "failed");
+  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify(input(root, { hook_event_name: "SessionEnd", cwd: root })), encoding: "utf8", env: { ...process.env, USERPROFILE: tmpdir() } });
+  assert.equal(r.status, 0); assert.equal(r.stdout, "");
+  clean(root);
+});
+
 // ---- sender ----
 await t("sender: Bearer header from HEARTBEAT_TOKEN, JSON body, url rules; fetch stubbed", async () => {
   const payload = { monitor: "m" };

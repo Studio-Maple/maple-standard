@@ -5,6 +5,8 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+- **Heartbeat bye beat on SessionEnd (amends D090).** `plugin/hooks/heartbeat.mjs` is also registered on `SessionEnd`: a deliberately closed PM/lead session sends one final beat with `event: "bye"` (same payload shape, maple-secret auth, 3 s budget, same gating: configured + role listed), bypassing the throttle, never warning, failing open. Receiver contract: `bye` = pause the monitor until the next non-bye beat, so a deliberate close no longer pages. Tests in `heartbeat.test.mjs` and the dispatcher hook-count test; doc `docs/heartbeat.md`.
+
 ## [0.23.0] - 2026-12-07
 
 Plugin v0.23.0: ships D090 (PM session heartbeat hook + `/role`, opt-in `heartbeat`) and D091 (worktree-guard denies forced / link-holding worktree removes and recursive deletes of worktree slots).

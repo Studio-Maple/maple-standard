@@ -48,7 +48,7 @@ every worktree shares it). Running it again overwrites. Exit 2 on a bad role, no
 
 ## The hook (`plugin/hooks/heartbeat.mjs`)
 
-Registered on SessionStart, UserPromptSubmit and Stop. It does nothing unless `heartbeat` is configured AND the
+Registered on SessionStart, UserPromptSubmit, Stop and SessionEnd. It does nothing unless `heartbeat` is configured AND the
 hook's `session_id` has a role listed in `heartbeat.roles`. Then:
 
 1. **Throttle:** a per-session state file (`.maple/heartbeat/<session>.json`) holds the last attempt; at most one send
@@ -65,6 +65,16 @@ hook's `session_id` has a role listed in `heartbeat.roles`. Then:
 
 Events (one line per attempt): `{ts, sessionId, role, monitor, verdict, httpStatus}`, `verdict` = `sent`, `throttled`,
 `failed`, `no-credential`. A session with no listed role leaves no trace at all: no event, no state file, no network.
+
+## Bye beat (SessionEnd)
+
+When a session is deliberately closed, Claude Code fires `SessionEnd`. The hook then sends **one final beat with
+`event: "bye"`**: same payload shape, same maple-secret auth path, same 3 s budget, same gating (configured, role
+listed), but it **bypasses the throttle** and never shows the failure warning. Receiver contract: **`event: "bye"`
+means pause the monitor until the next non-bye beat** (no page while paused; any later beat with another `event`,
+e.g. a resumed session's `SessionStart`, resumes monitoring as normal). A session that dies without `SessionEnd`
+(crash, kill, dead timer wake) sends no bye, so the monitor still pages on it. Sessions without a listed role send
+nothing.
 
 ## Fail open
 
