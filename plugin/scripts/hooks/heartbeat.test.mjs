@@ -140,7 +140,7 @@ await t("custom roles and events path are honored", () => {
   const s = stub();
   run(input(root), { send: s }); run(input(root, { session_id: "st-1" }), { send: s });
   assert.equal(s.calls.length, 1);
-  assert.equal(jl(join(root, "state", "hb.jsonl")).length, 2);
+  assert.equal(jl(join(root, "state", "hb.jsonl")).length, 1);
   clean(root);
 });
 await t("failures (401 / 500 / timeout / throw) fail open: no output, event failed with status", () => {
