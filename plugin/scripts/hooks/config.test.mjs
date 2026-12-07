@@ -128,4 +128,26 @@ await t("proactivity block validates: mode required, reminders/events strings, b
   assert.deepEqual(Object.keys(schema.properties).sort(), ["board", "events", "mode", "reminders"]);
 });
 
+await t("heartbeat block validates: https url (http only localhost), credential required, roles non-empty, no unknown keys", () => {
+  const ok = { url: "https://m.test/beat", credential: "HB" };
+  assert.deepEqual(validateConfig({ ...base, heartbeat: ok }), []);
+  assert.deepEqual(validateConfig({ ...base, heartbeat: { ...ok, url: "http://localhost:3000/b", roles: ["pm", "lead"], minIntervalSec: 240, events: ".maple/e.jsonl" } }), []);
+  const bad = (h) => validateConfig({ ...base, heartbeat: h }).join(String.fromCharCode(10));
+  assert.match(bad({ credential: "HB" }), /heartbeat.url/);
+  assert.match(bad({ ...ok, url: "http://m.test/b" }), /heartbeat.url/);
+  assert.match(bad({ ...ok, url: "ftp://m.test" }), /heartbeat.url/);
+  assert.match(bad({ url: ok.url }), /heartbeat.credential/);
+  assert.match(bad({ ...ok, roles: [] }), /heartbeat.roles/);
+  assert.match(bad({ ...ok, roles: [1] }), /heartbeat.roles/);
+  assert.match(bad({ ...ok, minIntervalSec: 0 }), /heartbeat.minIntervalSec/);
+  assert.match(bad({ ...ok, events: "" }), /heartbeat.events/);
+  assert.ok(bad({ ...ok, extra: 1 }).length > 0);
+  assert.ok(validateConfig({ ...base, heartbeat: "yes" }).length > 0);
+  const schema = JSON.parse(readFileSync(join(HERE, "..", "..", "schema", "maple.config.schema.json"), "utf8")).properties.heartbeat;
+  assert.deepEqual(schema.required, ["url", "credential"]);
+  assert.deepEqual(Object.keys(schema.properties).sort(), ["credential", "events", "minIntervalSec", "roles", "url"]);
+  const re = new RegExp(schema.properties.url.pattern);
+  assert.ok(re.test("https://m.test/b") && re.test("http://localhost:3000/b") && !re.test("http://m.test/b"));
+});
+
 console.log(`\n${n} config checks passed`);

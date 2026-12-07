@@ -460,6 +460,20 @@
       }
     },
 
+    "heartbeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "credential"],
+      "description": "plugin extension (BETA, opt-in) - session heartbeat (docs/heartbeat.md, D090). A session that declared a role in `roles` (via /role) POSTs a beat to `url` at most every minIntervalSec, with the token injected by maple-secret from `credential`. Absent = fully inert.",
+      "properties": {
+        "url": { "type": "string", "pattern": "^(https://|http://(localhost|127\\.0\\.0\\.1|\\[::1\\])([:/]|$))\\S*$", "description": "Heartbeat monitor endpoint. https only (http only for localhost)." },
+        "credential": { "type": "string", "minLength": 1, "description": "Credential Manager target name of the bearer token. Never read by the hook: injected into the sender by maple-secret as HEARTBEAT_TOKEN." },
+        "roles": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Session roles that send a beat. Default [\"pm\", \"lead\"]." },
+        "minIntervalSec": { "type": "integer", "minimum": 1, "description": "At most one beat per session per this many seconds. Default 240." },
+        "events": { "type": "string", "minLength": 1, "description": "Events log (JSONL), default .maple/heartbeat-events.jsonl, relative to the main checkout." }
+      }
+    },
+
     "officeci": {
       "type": "object",
       "additionalProperties": false,

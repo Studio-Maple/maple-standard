@@ -96,6 +96,34 @@
       ]
     },
     {
+      "path": "docs/heartbeat.md",
+      "title": "Session heartbeat beta (/role + heartbeat hook)",
+      "topic": "root",
+      "audience": "the owner and anyone enabling it in a project, or reading its events to judge whether it earns a place",
+      "authoritative_for": [
+        "the /role command",
+        "the session-roles file",
+        "the heartbeat config block",
+        "the heartbeat hook and its events",
+        "the heartbeat sender"
+      ],
+      "anchor_type": "code",
+      "anchor_paths": [
+        "plugin/commands/role.md",
+        "plugin/hooks/heartbeat.mjs",
+        "plugin/hooks/hooks.json",
+        "plugin/scripts/heartbeat/role.mjs",
+        "plugin/scripts/heartbeat/send.mjs",
+        "plugin/scripts/heartbeat/lib.mjs",
+        "plugin/scripts/hooks/heartbeat.test.mjs"
+      ],
+      "related": [
+        "decisions",
+        "proactivity",
+        "claimed-green"
+      ]
+    },
+    {
       "path": "docs/log.md",
       "title": "Session log",
       "topic": "root",

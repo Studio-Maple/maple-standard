@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D090 | 2026-12-07 | Session heartbeat beta: opt-in hook that reports a PM/lead session is alive to a MapleLens heartbeat monitor
+Owner-approved 2026-12-07, beta. A session that declares a role (/role, scripts/heartbeat/role.mjs) sends a throttled bearer-authenticated beat from SessionStart/UserPromptSubmit/Stop when maple.config.json has a heartbeat block; the token is injected by maple-secret, never read by the hook. Fail-open; the cloud monitor pages when beats stop. Detail: docs/heartbeat.md.
+
 ## D089 | 2026-12-07 | Proactivity beta: /repeated, /syscheck and a postpone-guard Stop hook with due-reminder delivery
 Owner-approved 2026-12-07, beta, review about 2026-12-14. /repeated and /syscheck (user-only) suggest one deterministic check for a recurring problem and log it to .maple/corrections.jsonl; an opt-in proactivity config block adds a Stop hook flagging unmarked postponements, a shared reminders store delivered on SessionStart/UserPromptSubmit, and an optional MapleLens board hook-out. Detail: docs/proactivity.md.
 

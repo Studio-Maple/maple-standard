@@ -5,6 +5,8 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+- **Session heartbeat beta: `/role` and a heartbeat hook (opt-in via `maple.config.json` `heartbeat`, D090, owner-approved 2026-12-07).** The owner-only `/role <pm|lead|nested|steward> [label]` has a session declare its role (`scripts/heartbeat/role.mjs` upserts `{sessionId, role, label, cwd, ts}` into `<main checkout>/.maple/session-roles.json`). `plugin/hooks/heartbeat.mjs` (SessionStart, UserPromptSubmit, Stop) sends, for sessions whose role is in `heartbeat.roles`, at most one beat per `minIntervalSec` to the configured MapleLens heartbeat monitor (`{monitor, sessionId, project, role, label, ts, event}`, Bearer token injected by `maple-secret` into `scripts/heartbeat/send.mjs` as `HEARTBEAT_TOKEN`, never read by the hook). 3 s budget, fail-open, one `systemMessage` per session after 3 consecutive failures, events in `.maple/heartbeat-events.jsonl`. Inert without the config key. Schema + validator + tests (`heartbeat.test.mjs`). Doc: `docs/heartbeat.md`.
+
 ## [0.22.0] - 2026-12-07
 
 Plugin v0.22.0: ships D087 (fast lane per deploy target), D088 (claimed-green beta) and D089 (proactivity beta), so consuming projects' config validation accepts `predeploy.fastLane.targets`, `claimedGreen` and `proactivity`.

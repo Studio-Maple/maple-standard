@@ -149,7 +149,7 @@ export function validateConfig(config) {
   }
   checkNoExtraKeys(
     config,
-    ["$schema", "project", "repo", "worktrees", "docs", "ci", "lint", "sizeCaps", "errorTracker", "loops", "hooks", "jev", "quality", "predeploy", "deps", "supabase", "officeci", "gate", "security", "claimedGreen", "proactivity"],
+    ["$schema", "project", "repo", "worktrees", "docs", "ci", "lint", "sizeCaps", "errorTracker", "loops", "hooks", "jev", "quality", "predeploy", "deps", "supabase", "officeci", "gate", "security", "claimedGreen", "proactivity", "heartbeat"],
     "root",
     errors
   );
@@ -533,6 +533,26 @@ export function validateConfig(config) {
           if (pr.board.tokenCredential !== undefined && !(typeof pr.board.tokenCredential === "string" && pr.board.tokenCredential.length > 0)) errors.push("proactivity.board.tokenCredential: must be a non-empty string");
         }
       }
+    }
+  }
+
+  // ---- heartbeat (BETA, opt-in session heartbeat hook; docs/heartbeat.md) ----
+  if (config.heartbeat !== undefined) {
+    const hb = config.heartbeat;
+    if (!isPlainObject(hb)) {
+      errors.push("heartbeat: must be an object");
+    } else {
+      checkNoExtraKeys(hb, ["url", "credential", "roles", "minIntervalSec", "events"], "heartbeat", errors);
+      let urlOk = false;
+      try {
+        const u = new URL(hb.url);
+        urlOk = u.protocol === "https:" || (u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname));
+      } catch { /* invalid */ }
+      if (!urlOk) errors.push("heartbeat.url: required, must be an https URL (http only for localhost)");
+      if (!isNonEmptyString(hb.credential)) errors.push("heartbeat.credential: required non-empty string (Credential Manager target name)");
+      if (hb.roles !== undefined && !(Array.isArray(hb.roles) && hb.roles.length > 0 && hb.roles.every(isNonEmptyString))) errors.push("heartbeat.roles: must be a non-empty array of non-empty strings");
+      if (hb.minIntervalSec !== undefined && !(Number.isInteger(hb.minIntervalSec) && hb.minIntervalSec >= 1)) errors.push("heartbeat.minIntervalSec: must be an integer >= 1");
+      if (hb.events !== undefined && !isNonEmptyString(hb.events)) errors.push("heartbeat.events: must be a non-empty string");
     }
   }
 
