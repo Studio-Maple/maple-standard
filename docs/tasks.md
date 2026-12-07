@@ -15,6 +15,9 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T16 — Plugin imagedebt: zero-finding row past due can't be re-baselined or removed.** 2026-11-25 (EasyCaller): re-baseline sets baselined after due -> image-debt-invalid; deleting the row -> image-debt-unlisted. Zero-finding rows carry no risk: allow the re-baseline or auto-close the row.
+  priority: P2
+
 - [ ] **#T14 — Give pi-run.mjs a supervised multi-turn mission loop.** plugin/scripts/jev/pi-run.mjs is single-shot (one prompt, one diff). Port MapleLens tools/jev/supervise.mjs + the fuller worktree.mjs (checkpoint/revert/patch cap) so jev-model-routing's pi executor can handle work that needs back-and-forth, not just well-scoped one-shot tasks.
 
 - [ ] **#T13 — Bundle generic docs tooling into the plugin.** check-docs-drift.mjs + generate-docs-index.mjs are referenced by config but not bundled - non-template adopters have no copies. Generalize and ship them in plugin/scripts/, OKF-aligned per D010: frontmatter-aware gate, catalog generated from description fields, both wikilinks and markdown links validated.
