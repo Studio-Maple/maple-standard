@@ -63,7 +63,6 @@ export function run(input, deps = {}) {
   };
 
   if (!role || !cfg.roles.includes(role)) {
-    ev("no-role");
     return { out: null };
   }
   const state = readState(cfg.root, sessionId);

@@ -86,14 +86,15 @@ await t("a bad config (http non-localhost url, no credential) is inert", () => {
     assert.equal(s.calls.length, 0); clean(r);
   }
 });
-await t("no role / unlisted role means no send (verdict no-role)", () => {
+await t("no role / unlisted role means no send (and leaves no trace)", () => {
   const root = repo(HB());
   const s = stub();
   run(input(root), { send: s });
   setRole(root, "nested");
   run(input(root), { send: s });
   assert.equal(s.calls.length, 0);
-  assert.deepEqual(events(root).map((e) => e.verdict), ["no-role", "no-role"]);
+  assert.deepEqual(events(root), []);
+  assert.equal(existsSync(join(root, ".maple", "heartbeat")), false);
   assert.equal(run({ cwd: root }, { send: s }).out, null); // no session id at all
   clean(root);
 });

@@ -64,8 +64,7 @@ hook's `session_id` has a role listed in `heartbeat.roles`. Then:
    `no-credential` does not count, it is only logged).
 
 Events (one line per attempt): `{ts, sessionId, role, monitor, verdict, httpStatus}`, `verdict` = `sent`, `throttled`,
-`failed`, `no-credential`, `no-role`. A session with no listed role logs `no-role` on each hook call in a configured
-project; no network, no send.
+`failed`, `no-credential`. A session with no listed role leaves no trace at all: no event, no state file, no network.
 
 ## Fail open
 
