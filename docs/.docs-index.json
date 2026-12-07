@@ -4,6 +4,32 @@
   "description": "Machine-readable map of docs/**/*.md preambles (OKF v0.1 frontmatter or legacy prose — docs/decisions.md D010). Regenerate after any preamble/description change: run this script (or check-docs-drift.mjs --fix).",
   "files": [
     {
+      "path": "docs/chapter-end.md",
+      "title": "Chapter-end (context trigger, PreCompact checkpoint, /session-end chapter)",
+      "topic": "root",
+      "audience": "the owner and anyone debugging why a session was or was not told to log a chapter",
+      "authoritative_for": [
+        "the chapter trigger hook",
+        "the PreCompact checkpoint",
+        "/session-end chapter mode",
+        "context-size measurement"
+      ],
+      "anchor_type": "code",
+      "anchor_paths": [
+        "plugin/hooks/chapter-trigger.mjs",
+        "plugin/hooks/precompact-checkpoint.mjs",
+        "plugin/hooks/hooks.json",
+        "plugin/scripts/chapter/lib.mjs",
+        "plugin/scripts/chapter/checkpoint.mjs",
+        "plugin/scripts/chapter/fetch-missions.mjs",
+        "plugin/commands/session-end.md",
+        "plugin/scripts/hooks/chapter.test.mjs"
+      ],
+      "related": [
+        "decisions"
+      ]
+    },
+    {
       "path": "docs/claimed-green.md",
       "title": "claimed-green Stop hook (beta)",
       "topic": "root",
@@ -41,6 +67,7 @@
         "node scripts/next-task-id.mjs --add --decision --title \"...\" --body \"...\""
       ],
       "related": [
+        "chapter-end",
         "security-guardrails",
         "quality",
         "docker",
