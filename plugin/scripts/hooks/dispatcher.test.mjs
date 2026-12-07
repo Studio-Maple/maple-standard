@@ -119,26 +119,29 @@ try {
     assert.equal(call(sh("ls"), { cwd: root }).status, 0, "one-shot: the next call is allowed");
   });
 
-  t("hooks.json: ONE PreToolUse command (the dispatcher), scrub-secrets on PostToolUse, nothing else per-turn but the opt-in beta hooks (claimed-green + proactivity + heartbeat Stop, reminder delivery + heartbeat on SessionStart/UserPromptSubmit)", () => {
+  t("hooks.json: ONE PreToolUse command (the dispatcher), scrub-secrets on PostToolUse, nothing else per-turn but the chapter hooks (D092) and the opt-in beta hooks (claimed-green + proactivity + heartbeat Stop, reminder delivery + heartbeat on SessionStart/UserPromptSubmit)", () => {
     const h = JSON.parse(readFileSync(join(HERE, "..", "..", "hooks", "hooks.json"), "utf8")).hooks;
     const cmds = (ev) => (h[ev] ?? []).flatMap((e) => e.hooks.map((x) => x.command));
     assert.equal(cmds("PreToolUse").length, 1);
     assert.match(cmds("PreToolUse")[0], /hooks\/guard\.mjs/);
     assert.match(h.PreToolUse[0].matcher, /Bash\|PowerShell/);
     assert.match(h.PreToolUse[0].matcher, /mcp__/);
-    assert.equal(cmds("PostToolUse").length, 1);
+    assert.equal(cmds("PostToolUse").length, 2); // scrub-secrets + the chapter trigger (D092)
     assert.match(cmds("PostToolUse")[0], /scrub-secrets/);
+    assert.match(cmds("PostToolUse")[1], /hooks\/chapter-trigger\.mjs/);
     assert.match(h.PostToolUse[0].matcher, /PowerShell/);
     assert.equal(cmds("Stop").length, 3); // claimed-green (D088) + proactivity (D089) + heartbeat (D090): opt-in betas, inert without their config keys
     assert.match(cmds("Stop")[0], /hooks\/claimed-green\.mjs/);
     assert.match(cmds("Stop")[1], /hooks\/proactivity\.mjs/);
     assert.match(cmds("Stop")[2], /hooks\/heartbeat\.mjs/);
     for (const ev of ["SessionStart", "UserPromptSubmit"]) {
-      assert.equal(cmds(ev).length, 2);
+      assert.equal(cmds(ev).length, 3);
       assert.match(cmds(ev)[0], /hooks\/reminder-delivery\.mjs/);
       assert.match(cmds(ev)[1], /hooks\/heartbeat\.mjs/);
+      assert.match(cmds(ev)[2], /hooks\/chapter-trigger\.mjs/); // chapter-end (D092)
     }
-    assert.deepEqual(Object.keys(h).sort(), ["PostToolUse", "PreToolUse", "SessionStart", "Stop", "SubagentStop", "UserPromptSubmit"]);
+    assert.deepEqual(cmds("PreCompact").length, 1); // the checkpoint hook (D092)
+    assert.deepEqual(Object.keys(h).sort(), ["PostToolUse", "PreCompact", "PreToolUse", "SessionStart", "Stop", "SubagentStop", "UserPromptSubmit"]);
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

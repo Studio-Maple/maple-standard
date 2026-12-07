@@ -5,6 +5,8 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+- **Chapter-end: context trigger, PreCompact checkpoint, `/session-end chapter` (D092, owner-approved 2026-12-07).** `plugin/hooks/chapter-trigger.mjs` (PostToolUse, UserPromptSubmit, SessionStart) injects "run /session-end now (chapter)" once per crossing of 370K context tokens, measured from the transcript's last main-chain assistant usage (within ~1% of Claude Code's own `preTokens`), per-session state in `.maple/chapter/`, re-armed on compaction. `plugin/hooks/precompact-checkpoint.mjs` (PreCompact) always writes `.maple/checkpoints/<session>.md` (branch, commits since session start, uncommitted files, open missions from a loopback desk via `maple-secret`, last TodoWrite task); fail-open, never blocks compaction. `/session-end chapter` appends a log entry and resume note and closes nothing. Env: `MAPLE_CHAPTER_THRESHOLD`, `MAPLE_CHAPTER_DISABLE=1`. Tests: `chapter.test.mjs`. Doc: `docs/chapter-end.md`.
+
 ## [0.23.0] - 2026-12-07
 
 Plugin v0.23.0: ships D090 (PM session heartbeat hook + `/role`, opt-in `heartbeat`) and D091 (worktree-guard denies forced / link-holding worktree removes and recursive deletes of worktree slots).

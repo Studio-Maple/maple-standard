@@ -23,6 +23,7 @@ stale vs. what the generator would produce). Anything outside the markers
 is untouched by the generator.
 
 <!-- catalog:begin -->
+- [[chapter-end]] — how a long session survives compaction - the 370K-token trigger hook, the always-on PreCompact checkpoint file, and /session-end chapter mode, with how context size is measured and where it is inaccurate.
 - [[claimed-green]] — opt-in beta Stop hook that compares a session's "gate X is green" claims with the gate ledger for the current HEAD: config, detection rules and limits, ledger and event formats, warn vs block.
 - [[decisions]] — decision ledger (`D###` entries, newest first). Check before re-litigating anything.
 - [[docker]] — why local Supabase/Docker stacks were auto-starting on every boot, the one-line fix that also makes idle-time honest, and the 14-day archive-candidate rule enforced via /docker-audit.

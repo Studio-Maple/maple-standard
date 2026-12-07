@@ -1,7 +1,19 @@
 ---
-description: End the session — capture decisions, update log + tasks, run the docs gate. Docs-shape-agnostic.
+description: End the session — capture decisions, update log + tasks, run the docs gate. Docs-shape-agnostic. `/session-end chapter` only logs a chapter and a resume note (the session continues).
 allowed-tools: ["Bash", "Read", "Edit", "Glob"]
 ---
+
+## Chapter mode (check this first)
+
+Run **chapter mode** when the argument is `chapter` (`/session-end chapter`), or when a hook message said "run /session-end now (chapter)" (the chapter-end trigger at ~370K context tokens, docs/chapter-end.md). Chapter mode is a checkpoint, not a close: the session **continues** afterwards. It does NOT end the session, end or cancel missions, mark tasks done, toggle `tasks.md`, write `decisions.md` entries beyond ones already settled in chat, or run the Reflection step. Do exactly this and stop:
+
+1. **Gather** — `git status --short`, `git log --oneline -10`, and the PreCompact checkpoint if present (`<main checkout>/.maple/checkpoints/<session id>.md`, newest file there if the id is unknown; it holds branch, commits, uncommitted files, open missions, last task). Add what only the conversation knows: what is in flight and the single next step.
+2. **Log a chapter entry** — via the allocator: `--add --session --title "Chapter: {what this chapter did}" --body "{what shipped, SHAs} In flight: {work not yet finished, branch/worktree}. Next: {the one next step}."` (the 600-char cap applies; the numbering stays global, a chapter takes the next `S###`). No allocator `--session` support: hand-prepend the same `## S{n} | DATE | Chapter: ...` block.
+3. **Write the resume note** — append a `## Resume note (chapter)` section to the same checkpoint file (create `.maple/checkpoints/<session id>.md` if the hook never ran): in flight, next step, anything the post-compaction you must not forget (open questions, owner constraints). Plain text, a few lines.
+4. **Docs gate** — as in step 7 below.
+5. **Say one line**: `Chapter logged: S{n} · next: {next step}` — then **continue the work**. Do not summarize the session or say it is finished.
+
+Everything below is the **normal** (non-chapter) session end, unchanged.
 
 
 > **The allocator.** IDs are allocated, never hand-picked. The canonical allocator is the
