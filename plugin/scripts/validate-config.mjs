@@ -149,7 +149,7 @@ export function validateConfig(config) {
   }
   checkNoExtraKeys(
     config,
-    ["$schema", "project", "repo", "worktrees", "docs", "ci", "lint", "sizeCaps", "errorTracker", "loops", "hooks", "jev", "quality", "predeploy", "deps", "supabase", "officeci", "gate", "security", "claimedGreen"],
+    ["$schema", "project", "repo", "worktrees", "docs", "ci", "lint", "sizeCaps", "errorTracker", "loops", "hooks", "jev", "quality", "predeploy", "deps", "supabase", "officeci", "gate", "security", "claimedGreen", "proactivity"],
     "root",
     errors
   );
@@ -513,6 +513,26 @@ export function validateConfig(config) {
       if (cg.mode !== "warn" && cg.mode !== "block") errors.push("claimedGreen.mode: required, must be warn or block");
       if (!(Array.isArray(cg.gates) && cg.gates.every((g) => typeof g === "string" && g.length > 0))) errors.push("claimedGreen.gates: required, must be an array of non-empty strings");
       for (const k of ["ledger", "events"]) if (cg[k] !== undefined && !(typeof cg[k] === "string" && cg[k].length > 0)) errors.push(`claimedGreen.${k}: must be a non-empty string`);
+    }
+  }
+
+  // ---- proactivity (BETA, opt-in Stop + reminder hooks; docs/proactivity.md) ----
+  if (config.proactivity !== undefined) {
+    const pr = config.proactivity;
+    if (!isPlainObject(pr)) {
+      errors.push("proactivity: must be an object");
+    } else {
+      checkNoExtraKeys(pr, ["mode", "reminders", "events", "board"], "proactivity", errors);
+      if (pr.mode !== "warn" && pr.mode !== "block") errors.push("proactivity.mode: required, must be warn or block");
+      for (const k of ["reminders", "events"]) if (pr[k] !== undefined && !(typeof pr[k] === "string" && pr[k].length > 0)) errors.push(`proactivity.${k}: must be a non-empty string`);
+      if (pr.board !== undefined) {
+        if (!isPlainObject(pr.board)) errors.push("proactivity.board: must be an object");
+        else {
+          checkNoExtraKeys(pr.board, ["url", "tokenCredential"], "proactivity.board", errors);
+          if (!(typeof pr.board.url === "string" && pr.board.url.length > 0)) errors.push("proactivity.board.url: required, must be a non-empty string");
+          if (pr.board.tokenCredential !== undefined && !(typeof pr.board.tokenCredential === "string" && pr.board.tokenCredential.length > 0)) errors.push("proactivity.board.tokenCredential: must be a non-empty string");
+        }
+      }
     }
   }
 

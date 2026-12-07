@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-02",
+  "generated": "2026-12-07",
   "generator": "plugin/scripts/docs/generate-docs-index.mjs",
   "description": "Machine-readable map of docs/**/*.md preambles (OKF v0.1 frontmatter or legacy prose — docs/decisions.md D010). Regenerate after any preamble/description change: run this script (or check-docs-drift.mjs --fix).",
   "files": [
@@ -175,6 +175,38 @@
       ]
     },
     {
+      "path": "docs/proactivity.md",
+      "title": "Proactivity beta (/repeated, /syscheck, postpone guard)",
+      "topic": "root",
+      "audience": "the owner and anyone enabling it in a project, or reading its events to judge whether it earns a place",
+      "authoritative_for": [
+        "the /repeated and /syscheck commands",
+        "the corrections log",
+        "the proactivity config block",
+        "the postpone-guard hook",
+        "reminder format and delivery",
+        "the reminders CLI and the board hook-out"
+      ],
+      "anchor_type": "code",
+      "anchor_paths": [
+        "plugin/commands/repeated.md",
+        "plugin/commands/syscheck.md",
+        "plugin/scripts/corrections/log.mjs",
+        "plugin/hooks/proactivity.mjs",
+        "plugin/hooks/reminder-delivery.mjs",
+        "plugin/hooks/hooks.json",
+        "plugin/scripts/reminders/store.mjs",
+        "plugin/scripts/reminders/cli.mjs",
+        "plugin/scripts/reminders/board.mjs",
+        "plugin/scripts/hooks/proactivity.test.mjs",
+        "plugin/scripts/hooks/corrections.test.mjs"
+      ],
+      "related": [
+        "decisions",
+        "claimed-green"
+      ]
+    },
+    {
       "path": "docs/quality-gate.md",
       "title": "Jev quality gate",
       "topic": "root",
@@ -225,7 +257,8 @@
         "docker",
         "predeploy-gate",
         "security-guardrails",
-        "claimed-green"
+        "claimed-green",
+        "proactivity"
       ]
     },
     {

@@ -31,6 +31,7 @@ is untouched by the generator.
 - [[loop-pack]] — the dev-burner overnight loop pack, four autonomous loops, the orchestrator, morning review.
 - [[maplelens]] — MapleLens error tracker: shared core vs. per-instance config, deploy runbook, the MCP contract `/sweep-errors` reads.
 - [[predeploy-gate]] — the enforced zero-findings gate in front of every deploy: checks, allowlist, stamp, guard hook, live ZAP policy, emergency override.
+- [[proactivity]] — opt-in beta that makes sessions act instead of defer - the owner-only /repeated and /syscheck commands that suggest one deterministic CI check, and the postpone-guard Stop hook with a shared reminders store delivered when due.
 - [[quality-gate]] — the per-function Jev gate every landing passes: what it checks, what blocks, how to accept a finding.
 - [[quality]] — the enforcement matrix: every gate/hook, what it enforces, where it runs.
 - [[rollout]] — ordered rollout plan (plugin v1 → first consuming project → second → MapleLens → loops live) with per-step verification.

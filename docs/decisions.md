@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D089 | 2026-12-07 | Proactivity beta: /repeated, /syscheck and a postpone-guard Stop hook with due-reminder delivery
+Owner-approved 2026-12-07, beta, review about 2026-12-14. /repeated and /syscheck (user-only) suggest one deterministic check for a recurring problem and log it to .maple/corrections.jsonl; an opt-in proactivity config block adds a Stop hook flagging unmarked postponements, a shared reminders store delivered on SessionStart/UserPromptSubmit, and an optional MapleLens board hook-out. Detail: docs/proactivity.md.
+
 ## D088 | 2026-12-02 | claimed-green Stop hook: opt-in beta that checks 'gate is green' claims against the gate ledger
 Owner-approved 2026-12-02, beta, review 2026-12-09. A Stop hook (plugin/hooks/claimed-green.mjs) active only when maple.config.json has a claimedGreen block; when the last assistant message claims a listed gate green but the ledger has no passing row for HEAD it warns or blocks once, and logs an event. First consumer: one consuming project. Detail: docs/claimed-green.md.
 

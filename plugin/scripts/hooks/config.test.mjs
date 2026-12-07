@@ -111,4 +111,21 @@ await t("claimedGreen block validates: mode and gates required, ledger/events op
   assert.deepEqual(Object.keys(schema.properties).sort(), ["events", "gates", "ledger", "mode"]);
 });
 
+await t("proactivity block validates: mode required, reminders/events strings, board needs url, no unknown keys", () => {
+  assert.deepEqual(validateConfig({ ...base, proactivity: { mode: "warn" } }), []);
+  assert.deepEqual(validateConfig({ ...base, proactivity: { mode: "block", reminders: ".maple/r.jsonl", events: ".maple/e.jsonl", board: { url: "https://x.test", tokenCredential: "t" } } }), []);
+  const bad = (p) => validateConfig({ ...base, proactivity: p }).join(String.fromCharCode(10));
+  assert.match(bad({}), /proactivity.mode/);
+  assert.match(bad({ mode: "loud" }), /proactivity.mode/);
+  assert.match(bad({ mode: "warn", reminders: "" }), /proactivity.reminders/);
+  assert.match(bad({ mode: "warn", events: 3 }), /proactivity.events/);
+  assert.match(bad({ mode: "warn", board: {} }), /proactivity.board.url/);
+  assert.match(bad({ mode: "warn", board: { url: "https://x.test", extra: 1 } }), /proactivity.board/);
+  assert.ok(bad({ mode: "warn", extra: 1 }).length > 0);
+  assert.ok(validateConfig({ ...base, proactivity: "yes" }).length > 0);
+  const schema = JSON.parse(readFileSync(join(HERE, "..", "..", "schema", "maple.config.schema.json"), "utf8")).properties.proactivity;
+  assert.deepEqual(schema.required, ["mode"]);
+  assert.deepEqual(Object.keys(schema.properties).sort(), ["board", "events", "mode", "reminders"]);
+});
+
 console.log(`\n${n} config checks passed`);

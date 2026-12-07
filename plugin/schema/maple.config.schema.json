@@ -438,6 +438,28 @@
       }
     },
 
+    "proactivity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "description": "plugin extension (BETA, opt-in) - the postpone-guard Stop hook plus due-reminder delivery (docs/proactivity.md, D089). Absent = fully inert. A deferral without a [gate: ...] tag or [remind: <when> | <what>] marker warns (or blocks once); reminders are delivered on SessionStart/UserPromptSubmit once due.",
+      "properties": {
+        "mode": { "enum": ["warn", "block"], "description": "warn or block (once per turn)." },
+        "reminders": { "type": "string", "minLength": 1, "description": "Reminders file (JSONL), default .maple/reminders.jsonl, relative to the main checkout (the git common dir's parent) so all worktrees share it." },
+        "events": { "type": "string", "minLength": 1, "description": "Check events log (JSONL), default .maple/proactivity-events.jsonl, same resolution." },
+        "board": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["url"],
+          "description": "Optional hook-out: also POST each new reminder to <url>/v1/missions. The token is read ONLY from the env var MAPLELENS_WRITE_TOKEN (inject with maple-secret); missing = skipped silently.",
+          "properties": {
+            "url": { "type": "string", "minLength": 1, "description": "Board base URL (https, or http on localhost)." },
+            "tokenCredential": { "type": "string", "minLength": 1, "description": "Name of the stored credential maple-secret should inject as MAPLELENS_WRITE_TOKEN (informational; never read by the hook)." }
+          }
+        }
+      }
+    },
+
     "officeci": {
       "type": "object",
       "additionalProperties": false,
