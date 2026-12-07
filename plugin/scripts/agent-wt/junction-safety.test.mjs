@@ -187,6 +187,52 @@ inSandbox((sb, sc) => {
   check("(b) sentinel behind the link survives", sentinelOk(sc.mainPkg));
 });
 
+// ── land-queue integration worktree (`_land`): the 2026-12-07 MapleWork incident shape ──────────────────────────
+// Aborted/failed lands used to leave `_land` behind (or an agent force-removed it by hand). Its node_modules is a
+// junction/symlink into the MAIN checkout; any deleter that follows it empties the main install. Every teardown
+// path must strip the link first: the trap (abort / signal), the success/red-gate/conflict drop, and the startup
+// self-heal of a stale `_land`.
+function landScenario(sb) {
+  const repo = join(sb, "repo");
+  mkdirSync(join(repo, "node_modules", "pkg"), { recursive: true });
+  writeFileSync(join(repo, "node_modules", "pkg", "index.js"), "real\n");
+  writeFileSync(join(repo, "node_modules", "root.txt"), "real\n");
+  writeFileSync(join(repo, "rootfile.txt"), "real\n");
+  writeFileSync(join(repo, ".gitignore"), "node_modules/\n.worktrees/\n");
+  sh("git", ["init", "-q", "-b", "main"], { cwd: repo });
+  sh("git", ["add", "-A"], { cwd: repo });
+  sh("git", ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init"], { cwd: repo });
+  return repo;
+}
+const nmIntact = (repo) =>
+  existsSync(join(repo, "node_modules", "pkg", "index.js")) &&
+  existsSync(join(repo, "node_modules", "root.txt")) &&
+  existsSync(join(repo, "rootfile.txt"));
+
+/** Run a bash body inside the repo with maple-lib + maple-queue sourced. Args: $1 repo (posix), $2 lib dir (posix). */
+function landBash(repo, body) {
+  const script = `set -uo pipefail; cd "$1"; . "$2/maple-lib.sh"; . "$2/maple-queue.sh"; ${body}`;
+  return sh("bash", ["-c", script, "bash", posixish(repo), posixish(HERE)], {
+    env: { ...process.env, CLAUDE_PLUGIN_ROOT: posixish(join(HERE, "..", "..")), MAPLE_WT_ROOT: posixish(join(repo, ".worktrees")) },
+  });
+}
+
+for (const [label, body] of [
+  ["(d) abort trap (maple_q_integ_drop) strips the _land links", 'maple_q_integ_new "$(git rev-parse HEAD)" >/dev/null 2>&1; [ -e "$MAPLE_Q_INTEG" ] || exit 90; if maple_verify_no_links "$MAPLE_Q_INTEG" 2>/dev/null; then exit 92; fi; maple_q_integ_drop'],
+  ["(e) SIGTERM mid-land runs the trap and strips the links", 'trap "maple_q_integ_drop" EXIT INT TERM; maple_q_integ_new "$(git rev-parse HEAD)" >/dev/null 2>&1; [ -e "$MAPLE_Q_INTEG" ] || exit 90; if maple_verify_no_links "$MAPLE_Q_INTEG" 2>/dev/null; then exit 92; fi; kill -TERM $$; sleep 2'],
+  ["(f) stale _land from an aborted run is self-healed by the next land", 'maple_q_integ_new "$(git rev-parse HEAD)" >/dev/null 2>&1; MAPLE_Q_INTEG=""; maple_q_integ_new "$(git rev-parse HEAD)" >/dev/null 2>&1 || exit 91; maple_q_integ_drop'],
+]) {
+  const sb = mkdtempSync(join(tmpdir(), "maple-land-abort-"));
+  try {
+    const repo = landScenario(sb);
+    const r = landBash(repo, body);
+    check(`${label}: main node_modules + root files survive`, nmIntact(repo), `exit ${r.status}; ${String(r.stderr).trim().split("\n").slice(-2).join(" | ")}`);
+    check(`${label}: _land is gone`, !existsSync(join(repo, ".worktrees", "_land")) || readdirSync(join(repo, ".worktrees", "_land")).length === 0);
+  } finally {
+    rmSync(sb, { recursive: true, force: true });
+  }
+}
+
 if (failed > 0) {
   console.error(`${failed} assertion(s) FAILED`);
   process.exit(1);

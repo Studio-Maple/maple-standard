@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D091 | 2026-12-07 | Guard denies forced/recursive worktree deletes (amends D012)
+worktree-guard now denies git worktree remove --force|-f on worktree paths (.worktrees/, _land, configured root, unresolvable, or holding a link), any remove of a worktree holding a link, and rm -rf/Remove-Item -Recurse/rmdir /s of a worktree slot, also via bash -c/pwsh -Command. Incident 2026-12-07 (MapleWork): forced remove of _land followed junctions and deleted main's node_modules and ~7k files. Safe path: /wt-reap.
+
 ## D090 | 2026-12-07 | Session heartbeat beta: opt-in hook that reports a PM/lead session is alive to a MapleLens heartbeat monitor
 Owner-approved 2026-12-07, beta. A session that declares a role (/role, scripts/heartbeat/role.mjs) sends a throttled bearer-authenticated beat from SessionStart/UserPromptSubmit/Stop when maple.config.json has a heartbeat block; the token is injected by maple-secret, never read by the hook. Fail-open; the cloud monitor pages when beats stop. Detail: docs/heartbeat.md.
 

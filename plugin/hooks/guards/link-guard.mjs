@@ -100,7 +100,7 @@ function linkedInstallTargets(dir) {
 }
 
 /** Recursive-delete segments: { targets: string[] } with paths resolved, else null. */
-function recursiveDelete(seg, base) {
+export function recursiveDelete(seg, base) {
   let verb = seg.verb;
   let words = seg.args.map((w) => w.text);
   if (verb === "cmd") { // cmd /c rmdir /s /q x
@@ -119,9 +119,9 @@ function recursiveDelete(seg, base) {
   let recursive = verb === "rimraf";
   const targets = [];
   for (const w of words) {
-    if (/^--recursive$/i.test(w) || /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(w) && !/^-(force|fo?)$/i.test(w) || /^-recurse$/i.test(w) || /^\/s$/i.test(w)) { recursive = true; continue; }
+    if (/^--recursive$/i.test(w) || /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(w) && !/^-(force|fo?)$/i.test(w) || /^-recurse$/i.test(w) || /^\/{1,2}s$/i.test(w)) { recursive = true; continue; }
     if (/^-(path|literalpath|lp)$/i.test(w)) continue;
-    if (w.startsWith("-") || /^\/[a-z]$/i.test(w)) continue;
+    if (w.startsWith("-") || /^\/{1,2}[a-z]$/i.test(w)) continue;
     targets.push(w);
   }
   if (!recursive || !targets.length) return null;

@@ -6,6 +6,7 @@
  *   setup.config  maple.config.json written into a fresh temp project (omit for none)
  *   setup.git     true -> `git init` + one commit in the project
  *   setup.linked  ["w1"] -> real linked worktrees created at .worktrees/<name>
+ *   setup.links   [{at,to}] real junction/symlink at <root>/at -> <root>/to (unlinked before teardown)
  *   setup.files   { "package.json": "..." } extra files
  *   setup.approval  (needs git) writes <git-dir>/maple/prod-migration-approval.json: { projectRef, versions, issuedAgoMinutes=0,
  *                   ttlMinutes=30, issuedBy="owner-cli" } or { raw: <object|string written verbatim> }
@@ -13,7 +14,7 @@
  *   node plugin/scripts/hooks/guards.test.mjs
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -38,6 +39,10 @@ function makeProject(setup = {}) {
     git(root, "init", "-q", "-b", "main");
     git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init");
     for (const w of setup.linked ?? []) git(root, "worktree", "add", "-q", `.worktrees/${w}`, "-b", `agent/${w}`);
+  }
+  for (const l of setup.links ?? []) { // setup.links [{at,to}] -> real junction (Windows) / symlink, paths relative to the project
+    mkdirSync(dirname(join(root, l.at)), { recursive: true });
+    symlinkSync(join(root, l.to), join(root, l.at), process.platform === "win32" ? "junction" : "dir");
   }
   if (setup.approval) {
     const a = setup.approval;
@@ -83,6 +88,7 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
       }
     } finally {
       if (zone) { for (const [k, v] of Object.entries(savedTemp)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } rmSync(zone, { recursive: true, force: true }); }
+      for (const l of suite.setup?.links ?? []) { try { unlinkSync(join(root, l.at)); } catch { try { rmdirSync(join(root, l.at)); } catch { /* gone */ } } }
       for (const w of suite.setup?.linked ?? []) git(root, "worktree", "remove", "--force", `.worktrees/${w}`);
       rmSync(root, { recursive: true, force: true });
     }

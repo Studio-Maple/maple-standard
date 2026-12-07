@@ -1,32 +1,430 @@
 [
   {
-    "setup": { "linked": ["w1"] },
+    "setup": {
+      "linked": [
+        "w1"
+      ]
+    },
     "cases": [
-      { "name": "slot under .worktrees", "input": { "command": "git worktree add .worktrees/slug -b agent/slug" }, "expect": "allow" },
-      { "name": "slot under .claude/worktrees", "input": { "command": "git worktree add -b agent/s .claude/worktrees/s" }, "expect": "allow" },
-      { "name": "absolute slot", "input": { "command": "git worktree add \"{ROOT}/.worktrees/abs\"" }, "expect": "allow" },
-      { "name": "Windows-style absolute slot in PowerShell", "tool": "PowerShell", "input": { "command": "git worktree add \"{ROOT}/.worktrees/psabs\" -b agent/psabs" }, "expect": "allow" },
-      { "name": "list / remove are untouched", "input": { "command": "git worktree list && git worktree remove .worktrees/w1 --force" }, "expect": "allow" },
-      { "name": "message mentioning worktree add", "input": { "command": "git commit -m \"never git worktree add ../x-wt\"" }, "expect": "allow" },
-
-      { "name": "sibling -wt directory", "input": { "command": "git worktree add ../foo-wt" }, "expect": "deny", "match": "\\.worktrees" },
-      { "name": "sibling with -b", "input": { "command": "git worktree add -b agent/x ../x-wt" }, "expect": "deny" },
-      { "name": "arbitrary relative path", "input": { "command": "git worktree add elsewhere" }, "expect": "deny" },
-      { "name": "the container itself", "input": { "command": "git worktree add .worktrees" }, "expect": "deny" },
-      { "name": "two levels under .worktrees", "input": { "command": "git worktree add .worktrees/a/b" }, "expect": "deny", "match": "nested" },
-      { "name": "git -C into the repo with a sibling path", "input": { "command": "git -C \"{ROOT}\" worktree add ../x" }, "expect": "deny" },
-      { "name": "after cd, still a sibling", "input": { "command": "cd \"{ROOT}\" && git worktree add ../sib-wt" }, "expect": "deny" },
-      { "name": "PowerShell sibling", "tool": "PowerShell", "input": { "command": "git worktree add ../foo-wt" }, "expect": "deny" },
-      { "name": "from inside a linked worktree: nested", "cwd": "{ROOT}/.worktrees/w1", "input": { "command": "git worktree add .worktrees/n1" }, "expect": "deny", "match": "nested" },
-      { "name": "from inside a linked worktree: absolute main slot is fine", "cwd": "{ROOT}/.worktrees/w1", "input": { "command": "git worktree add \"{ROOT}/.worktrees/n2\"" }, "expect": "allow" },
-
-      { "name": "unresolvable path warns", "input": { "command": "git worktree add \"$WT\"" }, "expect": "warn", "match": "could not resolve" }
+      {
+        "name": "slot under .worktrees",
+        "input": {
+          "command": "git worktree add .worktrees/slug -b agent/slug"
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "slot under .claude/worktrees",
+        "input": {
+          "command": "git worktree add -b agent/s .claude/worktrees/s"
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "absolute slot",
+        "input": {
+          "command": "git worktree add \"{ROOT}/.worktrees/abs\""
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "Windows-style absolute slot in PowerShell",
+        "tool": "PowerShell",
+        "input": {
+          "command": "git worktree add \"{ROOT}/.worktrees/psabs\" -b agent/psabs"
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "list is untouched",
+        "input": {
+          "command": "git worktree list"
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "message mentioning worktree add",
+        "input": {
+          "command": "git commit -m \"never git worktree add ../x-wt\""
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "sibling -wt directory",
+        "input": {
+          "command": "git worktree add ../foo-wt"
+        },
+        "expect": "deny",
+        "match": "\\.worktrees"
+      },
+      {
+        "name": "sibling with -b",
+        "input": {
+          "command": "git worktree add -b agent/x ../x-wt"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "arbitrary relative path",
+        "input": {
+          "command": "git worktree add elsewhere"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "the container itself",
+        "input": {
+          "command": "git worktree add .worktrees"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "two levels under .worktrees",
+        "input": {
+          "command": "git worktree add .worktrees/a/b"
+        },
+        "expect": "deny",
+        "match": "nested"
+      },
+      {
+        "name": "git -C into the repo with a sibling path",
+        "input": {
+          "command": "git -C \"{ROOT}\" worktree add ../x"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "after cd, still a sibling",
+        "input": {
+          "command": "cd \"{ROOT}\" && git worktree add ../sib-wt"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "PowerShell sibling",
+        "tool": "PowerShell",
+        "input": {
+          "command": "git worktree add ../foo-wt"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "from inside a linked worktree: nested",
+        "cwd": "{ROOT}/.worktrees/w1",
+        "input": {
+          "command": "git worktree add .worktrees/n1"
+        },
+        "expect": "deny",
+        "match": "nested"
+      },
+      {
+        "name": "from inside a linked worktree: absolute main slot is fine",
+        "cwd": "{ROOT}/.worktrees/w1",
+        "input": {
+          "command": "git worktree add \"{ROOT}/.worktrees/n2\""
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "unresolvable path warns",
+        "input": {
+          "command": "git worktree add \"$WT\""
+        },
+        "expect": "warn",
+        "match": "could not resolve"
+      }
+    ]
+  },
+  {
+    "setup": {
+      "linked": [
+        "w1",
+        "w2"
+      ],
+      "files": {}
+    },
+    "cases": [
+      {
+        "name": "force remove of a .worktrees slot",
+        "input": {
+          "command": "git worktree remove --force .worktrees/w1"
+        },
+        "expect": "deny",
+        "match": "wt-reap"
+      },
+      {
+        "name": "-f short flag, flag first",
+        "input": {
+          "command": "git worktree remove -f .worktrees/w1"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "force after path",
+        "input": {
+          "command": "git worktree remove .worktrees/w1 --force"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "git -C then force remove",
+        "input": {
+          "command": "git -C \"{ROOT}\" worktree remove --force .worktrees/w1"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "absolute path force",
+        "input": {
+          "command": "git worktree remove --force \"{ROOT}/.worktrees/w1\""
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "through bash -c",
+        "input": {
+          "command": "bash -c \"git worktree remove --force .worktrees/w1\""
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "through sh -c with cd",
+        "input": {
+          "command": "cd \"{ROOT}\" && sh -c 'git worktree remove -f .worktrees/w1'"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "after cd in a chain",
+        "input": {
+          "command": "cd \"{ROOT}\" && git worktree remove --force .worktrees/w1 && echo ok"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "the _land integration worktree",
+        "input": {
+          "command": "git worktree remove --force .worktrees/_land"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "_land outside .worktrees still denied",
+        "input": {
+          "command": "git worktree remove --force ../elsewhere/_land"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "unresolvable forced path",
+        "input": {
+          "command": "git worktree remove --force \"$WT\""
+        },
+        "expect": "deny",
+        "match": "statically"
+      },
+      {
+        "name": "PowerShell force remove",
+        "tool": "PowerShell",
+        "input": {
+          "command": "git worktree remove --force .worktrees/w1"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "PowerShell via pwsh -Command",
+        "tool": "PowerShell",
+        "input": {
+          "command": "pwsh -NoProfile -Command \"git worktree remove --force .worktrees/w1\""
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "rm -rf a worktree slot",
+        "input": {
+          "command": "rm -rf .worktrees/w1"
+        },
+        "expect": "deny",
+        "match": "wt-reap"
+      },
+      {
+        "name": "rm -rf the worktrees dir",
+        "input": {
+          "command": "rm -rf \"{ROOT}/.worktrees\""
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "rm -rf slot/*",
+        "input": {
+          "command": "rm -rf .worktrees/w1/*"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "rm -rf . from inside a slot",
+        "cwd": "{ROOT}/.worktrees/w1",
+        "input": {
+          "command": "rm -rf ."
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "rm -rf via bash -c",
+        "input": {
+          "command": "bash -c 'rm -rf .worktrees/w1'"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "Remove-Item -Recurse -Force",
+        "tool": "PowerShell",
+        "input": {
+          "command": "Remove-Item -Recurse -Force .worktrees\\w1"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "Remove-Item -Path ... -Recurse",
+        "tool": "PowerShell",
+        "input": {
+          "command": "Remove-Item -Path \"{ROOT}/.worktrees/w2\" -Recurse -Force"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "rmdir /s /q in PowerShell",
+        "tool": "PowerShell",
+        "input": {
+          "command": "cmd /c rmdir /s /q .worktrees\\w1"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "cmd //c rmdir //s //q in bash",
+        "input": {
+          "command": "cmd //c rmdir //s //q .worktrees/w1"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "rd /s /q in PowerShell",
+        "tool": "PowerShell",
+        "input": {
+          "command": "rd /s /q .worktrees\\w1"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "non-force remove of a clean worktree",
+        "input": {
+          "command": "git worktree remove .worktrees/w2"
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "force remove of an unrelated path",
+        "input": {
+          "command": "git worktree remove --force /tmp/scratch-checkout"
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "rm -rf an unrelated dir",
+        "input": {
+          "command": "rm -rf dist build"
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "rm -rf inside a worktree (a plain subdir)",
+        "input": {
+          "command": "rm -rf .worktrees/w1/dist"
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "rm a single file in a worktree",
+        "input": {
+          "command": "rm .worktrees/w1/notes.txt"
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "non-recursive rmdir of a link",
+        "input": {
+          "command": "cmd //c rmdir \".worktrees\\w1\node_modules\""
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "echo mentioning the command",
+        "input": {
+          "command": "echo \"never git worktree remove --force .worktrees/w1\""
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "commit message mentioning rm -rf",
+        "input": {
+          "command": "git commit -m \"do not rm -rf .worktrees/w1\""
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "git worktree prune",
+        "input": {
+          "command": "git worktree prune"
+        },
+        "expect": "allow"
+      }
+    ]
+  },
+  {
+    "setup": {
+      "linked": [
+        "lk"
+      ],
+      "files": {
+        "keep/sentinel.txt": "x"
+      },
+      "links": [
+        {
+          "at": ".worktrees/lk/node_modules",
+          "to": "keep"
+        }
+      ]
+    },
+    "cases": [
+      {
+        "name": "non-force remove is denied when the worktree holds a link",
+        "input": {
+          "command": "git worktree remove .worktrees/lk"
+        },
+        "expect": "deny",
+        "match": "junction/symlink"
+      },
+      {
+        "name": "forced remove with a link",
+        "input": {
+          "command": "git worktree remove -f \"{ROOT}/.worktrees/lk\""
+        },
+        "expect": "deny",
+        "match": "junction/symlink"
+      }
     ]
   },
   {
     "setup": {},
     "cases": [
-      { "name": "outside a repo the main root is unknown: warn, allow", "input": { "command": "git worktree add ../x" }, "expect": "warn", "match": "main checkout root" }
+      {
+        "name": "outside a repo the main root is unknown: warn, allow",
+        "input": {
+          "command": "git worktree add ../x"
+        },
+        "expect": "warn",
+        "match": "main checkout root"
+      }
     ]
   }
 ]
