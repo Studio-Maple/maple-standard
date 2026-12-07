@@ -1,15 +1,15 @@
 // Shared plumbing for chapter-end support (docs/chapter-end.md): measuring a session's context size from its transcript,
-// per-session trigger state, the PreCompact checkpoint location and the events log. Everything lives under the main
-// checkout's .maple/ (the git common dir's parent, gitignored), so every worktree shares it. Plain node, no deps,
+// per-session trigger state, the PreCompact checkpoint location and the events log. The checkpoint and events live under
+// the main checkout's .maple/ (the git common dir's parent, gitignored), so every worktree shares them; trigger state is in the OS temp dir. Plain node, no deps,
 // never reads secrets or credentials. Every export is safe to call on garbage input (returns null / [] / defaults).
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 export const DEFAULT_THRESHOLD = 370_000; // tokens; auto-compact fires at 400K
 export const AUTO_COMPACT_AT = 400_000;
 export const TAIL_BYTES = 1024 * 1024; // how much of the transcript's end is parsed per measurement
 export const SKIP_BELOW_BYTES = 300 * 1024; // a transcript this small cannot hold a 370K-token context (>= ~2.5 chars/token)
-export const STATE_DIR = ".maple/chapter";
 export const CHECKPOINT_DIR = ".maple/checkpoints";
 export const EVENTS = ".maple/chapter-events.jsonl";
 export const TRIGGER_TEXT = "Run /session-end now (chapter)";
@@ -111,13 +111,15 @@ export function measureTranscript(path) {
 }
 
 const safe = (id) => String(id).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80);
-export const statePath = (root, sid) => resolve(root, STATE_DIR, `${safe(sid)}.json`);
+/** Per-session trigger state lives in the OS temp dir (ephemeral by nature, and the per-tool-call path must never spawn git to find a root). */
+export const defaultStateDir = () => resolve(tmpdir(), "maple-chapter");
+export const statePath = (dir, sid) => resolve(dir, `${safe(sid)}.json`);
 export const checkpointPath = (root, sid) => resolve(root, CHECKPOINT_DIR, `${safe(sid)}.md`);
 
 /** Per-session trigger state { fired, firedAt, tokens }. */
-export function readState(root, sid) {
+export function readState(dir, sid) {
   try {
-    const s = JSON.parse(readFileSync(statePath(root, sid), "utf8"));
+    const s = JSON.parse(readFileSync(statePath(dir, sid), "utf8"));
     return { fired: s.fired === true, firedAt: typeof s.firedAt === "string" ? s.firedAt : null, tokens: Number(s.tokens) || 0 };
   } catch {
     return { fired: false, firedAt: null, tokens: 0 };
@@ -131,5 +133,5 @@ export function atomicWrite(path, text) {
   renameSync(tmp, path);
 }
 
-export const writeState = (root, sid, s) => atomicWrite(statePath(root, sid), JSON.stringify(s));
-export const resetState = (root, sid) => writeState(root, sid, { fired: false, firedAt: null, tokens: 0 });
+export const writeState = (dir, sid, s) => atomicWrite(statePath(dir, sid), JSON.stringify(s));
+export const resetState = (dir, sid) => writeState(dir, sid, { fired: false, firedAt: null, tokens: 0 });

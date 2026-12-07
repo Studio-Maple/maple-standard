@@ -50,10 +50,12 @@ export function spawnMissions(top, root) {
     try { desk = JSON.parse(readFileSync(p, "utf8")); break; } catch { /* try the next */ }
   }
   if (!desk) return { skip: "no .maplelens/desk.json" };
-  if (typeof desk.api !== "string" || typeof desk.localWriteCredential !== "string" || !desk.localWriteCredential) return { skip: "desk.json has no api or credential name" };
+  // Least privilege: only a READ-scope credential named by the desk config is ever used. A desk that names only a write
+  // credential gets no missions section; the write token is never touched.
+  if (typeof desk.api !== "string" || typeof desk.localReadCredential !== "string" || !desk.localReadCredential) return { skip: "desk.json names no read-scope credential (localReadCredential)" };
   const r = spawnSync(
     process.execPath,
-    [SECRET, "run", "--env", `DESK_TOKEN=${desk.localWriteCredential}`, "--", process.execPath, FETCH],
+    [SECRET, "run", "--env", `DESK_TOKEN=${desk.localReadCredential}`, "--", process.execPath, FETCH],
     { input: JSON.stringify({ api: desk.api }), encoding: "utf8", timeout: MISSIONS_BUDGET_MS, windowsHide: true },
   );
   if (r.error) return { skip: "desk did not answer in time" };
@@ -112,11 +114,9 @@ export function render(facts, meta) {
   L.push(`## Uncommitted files (${files.length})`, "");
   L.push(...(files.length ? files.slice(0, MAX_FILES).map((f) => `- ${f}`) : ["- (clean)"]));
   if (files.length > MAX_FILES) L.push(`- ... and ${files.length - MAX_FILES} more`);
-  L.push("", "## Open missions", "");
-  if (facts.missions?.items) {
+  if (facts.missions?.items) { // no desk, no read credential or no answer: the whole section is dropped (reason is in the events log)
+    L.push("", "## Open missions", "");
     L.push(...(facts.missions.items.length ? facts.missions.items.map((m) => `- ${m.id} [${m.status}] ${m.title}`) : ["- (none)"]));
-  } else {
-    L.push(`- (skipped: ${facts.missions?.skip ?? "unavailable"})`);
   }
   L.push("", "This file is written by the PreCompact hook even when /session-end (chapter) was skipped. /session-end chapter reads it for the resume note.", "");
   return L.join("\n");

@@ -17,6 +17,8 @@
       "anchor_type": "code",
       "anchor_paths": [
         "plugin/hooks/chapter-trigger.mjs",
+        "plugin/hooks/guards/chapter-guard.mjs",
+        "plugin/hooks/guard.mjs",
         "plugin/hooks/precompact-checkpoint.mjs",
         "plugin/hooks/hooks.json",
         "plugin/scripts/chapter/lib.mjs",

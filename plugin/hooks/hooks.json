@@ -10,15 +10,6 @@
             "timeout": 5
           }
         ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/chapter-trigger.mjs\"",
-            "timeout": 5
-          }
-        ]
       }
     ],
     "PreToolUse": [

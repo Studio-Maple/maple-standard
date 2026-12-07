@@ -126,9 +126,8 @@ try {
     assert.match(cmds("PreToolUse")[0], /hooks\/guard\.mjs/);
     assert.match(h.PreToolUse[0].matcher, /Bash\|PowerShell/);
     assert.match(h.PreToolUse[0].matcher, /mcp__/);
-    assert.equal(cmds("PostToolUse").length, 2); // scrub-secrets + the chapter trigger (D092)
+    assert.equal(cmds("PostToolUse").length, 1);
     assert.match(cmds("PostToolUse")[0], /scrub-secrets/);
-    assert.match(cmds("PostToolUse")[1], /hooks\/chapter-trigger\.mjs/);
     assert.match(h.PostToolUse[0].matcher, /PowerShell/);
     assert.equal(cmds("Stop").length, 3); // claimed-green (D088) + proactivity (D089) + heartbeat (D090): opt-in betas, inert without their config keys
     assert.match(cmds("Stop")[0], /hooks\/claimed-green\.mjs/);
@@ -137,7 +136,7 @@ try {
     assert.equal(cmds("SessionEnd").length, 1); // heartbeat bye (D090 amendment)
     assert.match(cmds("SessionEnd")[0], /hooks\/heartbeat\.mjs/);
     for (const ev of ["SessionStart", "UserPromptSubmit"]) {
-      assert.equal(cmds(ev).length, 3);
+      assert.equal(cmds(ev).length, 3); // + the chapter trigger (per prompt / per session, never per tool call)
       assert.match(cmds(ev)[0], /hooks\/reminder-delivery\.mjs/);
       assert.match(cmds(ev)[1], /hooks\/heartbeat\.mjs/);
       assert.match(cmds(ev)[2], /hooks\/chapter-trigger\.mjs/); // chapter-end (D092)
