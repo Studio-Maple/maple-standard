@@ -11,6 +11,9 @@
 //   mcp__*              loop-budget, MCP surface (D082), mutating Supabase MCP tools
 //   mcp__*__PowerShell | run_in_terminal   MCP shells: the MCP surface guard, then every shell guard above (as PowerShell)
 //
+// Every call also ends with chapter-guard (D092): the once-per-crossing 370K-context nudge, folded in here so it costs no
+// process of its own (never a deny; no git).
+//
 // Output contract: deny = reason on stderr + exit 2; ask = permissionDecision JSON on stdout (exit 0);
 // warnings ride along as additionalContext. Malformed input and guard bugs fail OPEN, except the
 // deploy and prod-migration guards, which fail CLOSED for deploy- / migration-shaped commands (internal error or its own deadline).
@@ -70,7 +73,7 @@ export async function evaluate(payload) {
     timer.unref?.();
   });
   const run = async () => {
-    for (const name of planFor(ctx.tool, Boolean(ctx.command), ctx.rawTool)) {
+    for (const name of [...planFor(ctx.tool, Boolean(ctx.command), ctx.rawTool), "chapter-guard"]) {
       let mod;
       try {
         mod = await import(`./guards/${name}.mjs`);

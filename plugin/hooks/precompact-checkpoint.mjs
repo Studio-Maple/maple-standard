@@ -9,7 +9,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appendLine, git, mainRoot } from "../scripts/reminders/store.mjs";
 import { collect, render } from "../scripts/chapter/checkpoint.mjs";
-import { atomicWrite, checkpointPath, EVENTS, measureTranscript, resetState } from "../scripts/chapter/lib.mjs";
+import { atomicWrite, checkpointPath, defaultStateDir, EVENTS, measureTranscript, resetState } from "../scripts/chapter/lib.mjs";
 
 /** Returns { written: path|null, error?: string }. `deps` is passed to collect() (git, missions) and now(). */
 export function run(input, deps = {}) {
@@ -27,8 +27,8 @@ export function run(input, deps = {}) {
     const { tokens } = measureTranscript(input?.transcript_path);
     const path = checkpointPath(root, sid);
     atomicWrite(path, render(facts, { sessionId: sid, ts, trigger: input?.trigger, tokens, top, cwd }));
-    try { resetState(root, sid); } catch { /* the trigger also re-arms itself */ }
-    log("checkpoint", { trigger: input?.trigger ?? null, tokens });
+    try { resetState(deps.stateDir ?? defaultStateDir(), sid); } catch { /* the trigger also re-arms itself */ }
+    log("checkpoint", { trigger: input?.trigger ?? null, tokens, missions: facts.missions?.items ? "ok" : (facts.missions?.skip ?? "skipped") });
     return { written: path };
   } catch (e) {
     log("error", { error: String(e?.message ?? e).slice(0, 200) });
