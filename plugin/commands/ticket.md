@@ -1,0 +1,16 @@
+---
+description: "Hold a board-task ticket for this session: bind (/ticket T913), create (/ticket new \"title\"), log progress (/ticket log \"...\"), show, or close (/ticket done). Session tickets, docs/session-tickets.md."
+argument-hint: "[T###] | new \"<title>\" | log \"<what was done>\" | done"
+allowed-tools: ["Bash"]
+---
+
+# /ticket - this session's board-task ticket
+
+Every session works under a ticket for one board task (docs/session-tickets.md). Arguments: **$ARGUMENTS**
+
+Run exactly one command, passing the arguments through unchanged (none = show the current ticket):
+
+`node "$CLAUDE_PLUGIN_ROOT/scripts/tickets/cli.mjs" $ARGUMENTS --session "${CLAUDE_SESSION_ID}"`
+
+Say what it printed in one line. If it exits non-zero, show the error and stop. Take a new ticket each time you move to
+a different task, and log what you did (`/ticket log "..."`) before you finish.

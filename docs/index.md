@@ -38,6 +38,7 @@ is untouched by the generator.
 - [[quality]] — the enforcement matrix: every gate/hook, what it enforces, where it runs.
 - [[rollout]] — ordered rollout plan (plugin v1 → first consuming project → second → MapleLens → loops live) with per-step verification.
 - [[security-guardrails]] — design for the plugin's security guardrail layer: what already enforces each owner goal, the gaps, controls per stage (edit, commit/push, predeploy, continuous, credentials), rollout via one security config block, overhead budget, and draft decisions awaiting the owner.
+- [[session-tickets]] — every session holds a ticket for a board task before it changes anything, takes a new ticket when it moves to another task, and logs what it did; the desk keeps the work log. Config keys, modes, hooks, events and the warn-to-block plan.
 - [[standard-architecture]] — the standard's four-way split (plugin / user-global / stamped files / template), the `maple.config.json` schema, and the `/adopt-standard` sequence.
 - [[tasks]] — open tasks only (`#T###`). Done tasks are swept; the record lives in CHANGELOG/git.
 <!-- catalog:end -->

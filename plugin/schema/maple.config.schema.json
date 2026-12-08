@@ -474,6 +474,16 @@
       }
     },
 
+    "maplework": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "plugin extension - session tickets (docs/session-tickets.md). Every session binds to a board task through the desk before it changes anything.",
+      "properties": {
+        "tickets": { "enum": ["off", "warn", "block"], "description": "Enforcement mode. Default warn (allow + warning); block denies edits and git commit without a ticket; off disables. A desk that is down or not configured never blocks." },
+        "writeTokenRef": { "type": "string", "minLength": 1, "description": "Credential Manager target of the desk WRITE token. Never read by the hooks: injected into the desk client by maple-secret as MAPLELENS_WRITE_TOKEN. Absent = desk not configured (tickets warn, never block)." }
+      }
+    },
+
     "officeci": {
       "type": "object",
       "additionalProperties": false,

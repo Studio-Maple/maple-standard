@@ -1,0 +1,320 @@
+#!/usr/bin/env node
+// Session tickets contract (docs/session-tickets.md): the /ticket CLI and the SessionStart hook run as REAL processes through
+// maple-secret against a fake desk (a local http server; the token is a fake value delivered via MAPLE_CRED_ env), the guard and
+// the Stop / SessionEnd logic run in-process with an injected desk call. Never a real desk, never a real credential.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { evaluate } from "../../hooks/guard.mjs";
+import { run as hookRun } from "../../hooks/tickets.mjs";
+import { cachePath, mainRootFs } from "../tickets/lib.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const CLI = join(HERE, "..", "tickets", "cli.mjs");
+const HOOK = join(HERE, "..", "..", "hooks", "tickets.mjs");
+const TOKEN = "fake-desk-token-value";
+const REF = "Fake-Desk-Token";
+const tmp = mkdtempSync(join(tmpdir(), "tickets-"));
+let n = 0;
+const t = async (name, fn) => { await fn(); n++; console.log("ok - " + name); };
+const git = (cwd, ...a) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", cwd, ...a], { encoding: "utf8" });
+
+// ---- fake desk -------------------------------------------------------------------------------------------------------
+const desk = { tickets: new Map(), log: [], old: false, nextTask: 900, calls: [] };
+const server = createServer((req, res) => {
+  let raw = "";
+  req.on("data", (c) => (raw += c));
+  req.on("end", () => {
+    const send = (code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+    desk.calls.push(`${req.method} ${req.url}`);
+    if (req.headers.authorization !== `Bearer ${TOKEN}`) return send(401, { error: "unauthorized" });
+    if (desk.old) return send(404, { error: "not_found" });
+    const u = new URL(req.url, "http://x");
+    const b = raw ? JSON.parse(raw) : {};
+    const ref = (v) => { const m = /^#?T?(\d+)$/.exec(String(v)); return m ? `#T${Number(m[1])}` : null; };
+    if (u.pathname === "/v1/tickets/health") return send(200, { ok: true, tickets: 1, app: "DemoApp" });
+    if (u.pathname === "/v1/tickets" && req.method === "POST") {
+      const r = ref(b.task_ref);
+      if (!r) return send(400, { error: "bad_task_ref" });
+      const cur = desk.tickets.get(b.session_id);
+      if (cur?.task_ref === r) return send(200, { ticket: cur, previous: null, switched: false, unchanged: true });
+      const ticket = { id: desk.log.length + 1, session_id: b.session_id, task_ref: r, opened_at: "2026-01-01T00:00:00Z" };
+      desk.tickets.set(b.session_id, ticket);
+      return send(201, { ticket, previous: cur ?? null, switched: Boolean(cur), unchanged: false });
+    }
+    if (u.pathname === "/v1/tickets/unbind") {
+      const cur = desk.tickets.get(b.session_id) ?? null;
+      desk.tickets.delete(b.session_id);
+      desk.unbindReason = b.reason;
+      return send(200, { session_id: b.session_id, ticket: cur, unbound: Boolean(cur) });
+    }
+    if (u.pathname === "/v1/tickets/current") return send(200, { session_id: u.searchParams.get("session_id"), ticket: desk.tickets.get(u.searchParams.get("session_id")) ?? null });
+    if (u.pathname === "/v1/tickets/log" && req.method === "POST") {
+      const cur = desk.tickets.get(b.session_id);
+      if (!cur) return send(409, { error: "no_active_ticket", message: "no open ticket" });
+      desk.log.push({ task_ref: cur.task_ref, text: b.text });
+      return send(201, { entry: { task_ref: cur.task_ref, text: b.text } });
+    }
+    if (u.pathname === "/v1/tickets/tasks") {
+      const task_ref = `#T${desk.nextTask++}`;
+      const ticket = { id: 99, session_id: b.session_id, task_ref, opened_at: "2026-01-01T00:00:00Z" };
+      if (b.bind) desk.tickets.set(b.session_id, ticket);
+      return send(201, { task_ref, title: b.title, ticket });
+    }
+    return send(404, { error: "not_found" });
+  });
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const API = `http://127.0.0.1:${server.address().port}`;
+
+// ---- fixtures ---------------------------------------------------------------------------------------------------------
+let seq = 0;
+/** A fresh git repo with a maple.config.json and a desks file pointing at `apiUrl`. */
+function repo(maplework, { apiUrl = API, withDesk = true } = {}) {
+  const root = join(tmp, `r${++seq}`);
+  mkdirSync(root, { recursive: true });
+  git(root, "init", "-q");
+  writeFileSync(join(root, "maple.config.json"), JSON.stringify({ project: { name: "P", slug: "p" }, ...(maplework ? { maplework } : {}) }));
+  writeFileSync(join(root, "a.txt"), "x");
+  git(root, "add", "-A"); git(root, "commit", "-q", "-m", "i");
+  const desks = join(tmp, `desks${seq}.json`);
+  writeFileSync(desks, JSON.stringify(withDesk ? [{ tenant: "Demo", kind: "local", stateDir: join(root, ".maplelens", "state"), apiUrl }] : []));
+  return { root, env: { ...process.env, MAPLE_DESKS_JSON: desks, MAPLE_CRED_FAKE_DESK_TOKEN: TOKEN } };
+}
+const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
+const cacheOf = (root, sid) => readJson(cachePath(root, sid));
+const eventsOf = (root) => { const p = join(root, ".maple", "ticket-events.jsonl"); return existsSync(p) ? readFileSync(p, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []; };
+function proc(file, args, { cwd, env, input = "" }) {
+  return new Promise((res) => {
+    const c = spawn(process.execPath, [file, ...args], { cwd, env, windowsHide: true });
+    let stdout = ""; let stderr = "";
+    c.stdout.on("data", (d) => (stdout += d)); c.stderr.on("data", (d) => (stderr += d));
+    c.on("close", (code) => res({ code, stdout, stderr }));
+    c.stdin.end(input);
+  });
+}
+const cli = (r, sid, ...args) => proc(CLI, [...args, "--session", sid], { cwd: r.root, env: r.env });
+const edit = (r, sid, file = "src/a.ts", extra = {}) => evaluate({ session_id: sid, cwd: r.root, tool_name: "Edit", tool_input: { file_path: join(r.root, file), old_string: "a", new_string: "b" }, ...extra });
+const sh = (r, sid, command, tool_name = "Bash") => evaluate({ session_id: sid, cwd: r.root, tool_name, tool_input: { command } });
+const CFG = { tickets: "warn", writeTokenRef: REF };
+
+try {
+  await t("CLI: bind, unchanged, switch, log, show, done against the desk; the cache follows every call", async () => {
+    const r = repo(CFG);
+    const sid = "sess-cli-1";
+    let x = await cli(r, sid, "T913");
+    assert.equal(x.code, 0, x.stderr);
+    assert.match(x.stdout, /bound to #T913/);
+    assert.equal(cacheOf(r.root, sid).ticket.task_ref, "#T913");
+    x = await cli(r, sid, "913");
+    assert.match(x.stdout, /already on #T913/);
+    x = await cli(r, sid, "#T7");
+    assert.match(x.stdout, /switched to #T7 \(from #T913\)/);
+    assert.equal(cacheOf(r.root, sid).ticket.task_ref, "#T7");
+    x = await cli(r, sid, "log", "did the thing");
+    assert.equal(x.code, 0, x.stderr);
+    assert.deepEqual(desk.log.at(-1), { task_ref: "#T7", text: "did the thing" });
+    x = await cli(r, sid);
+    assert.match(x.stdout, /ticket: #T7/);
+    x = await cli(r, sid, "done");
+    assert.match(x.stdout, /ticket closed: #T7/);
+    assert.equal(cacheOf(r.root, sid).ticket, null);
+    assert.ok(eventsOf(r.root).some((e) => e.kind === "switch"));
+    assert.ok(!JSON.stringify(eventsOf(r.root)).includes(TOKEN) && !x.stdout.includes(TOKEN) && !x.stderr.includes(TOKEN));
+  });
+
+  await t("CLI: log with no ticket is the desk's 409 and clears the cache; new creates and binds; bad arg is a usage error", async () => {
+    const r = repo(CFG);
+    const sid = "sess-cli-2";
+    let x = await cli(r, sid, "log", "orphan");
+    assert.equal(x.code, 1);
+    assert.match(x.stderr, /no open ticket/);
+    x = await cli(r, sid, "new", "Fix the thing");
+    assert.equal(x.code, 0, x.stderr);
+    assert.match(x.stdout, /created and bound #T9\d\d/);
+    assert.match(cacheOf(r.root, sid).ticket.task_ref, /^#T9/);
+    x = await cli(r, sid, "banana");
+    assert.equal(x.code, 2);
+  });
+
+  await t("CLI: a desk that is not restarted (404) is 'too old', never 'unbound'; a dead desk is 'not reachable'; missing config / desk are named", async () => {
+    const r = repo(CFG);
+    desk.old = true;
+    let x = await cli(r, "sess-cli-3", "T1");
+    desk.old = false;
+    assert.equal(x.code, 1);
+    assert.match(x.stderr, /does not know tickets yet/);
+    const dead = repo(CFG, { apiUrl: "http://127.0.0.1:1" });
+    x = await cli(dead, "sess-cli-3", "T1");
+    assert.match(x.stderr, /not reachable/);
+    x = await cli(repo({ tickets: "warn" }), "sess-cli-3", "T1");
+    assert.match(x.stderr, /writeTokenRef/);
+    x = await cli(repo(CFG, { withDesk: false }), "sess-cli-3", "T1");
+    assert.match(x.stderr, /no desk for this repo/);
+    const noCred = repo(CFG);
+    delete noCred.env.MAPLE_CRED_FAKE_DESK_TOKEN;
+    x = await cli(noCred, "sess-cli-3", "T1");
+    assert.equal(x.code, 1);
+    assert.match(x.stderr, /not stored/);
+  });
+
+  await t("guard warn mode (default): edit without a ticket is allowed with a warning + event; a bound session is silent", async () => {
+    const r = repo({ writeTokenRef: REF }); // tickets omitted = warn
+    const res = await edit(r, "g1");
+    assert.equal(res.deny, undefined);
+    assert.match(res.warns.join("\n"), /\/ticket T### or \/ticket new "title"/);
+    assert.equal(res.notices.length, 1);
+    assert.deepEqual(eventsOf(r.root).map((e) => e.verdict), ["warned"]);
+    await cli(r, "g1", "T5");
+    const ok = await edit(r, "g1");
+    assert.deepEqual(ok.warns, []);
+    assert.equal(cacheOf(r.root, "g1").writesSinceLog, 1);
+  });
+
+  await t("guard block mode: denies edits and git commit without a ticket, allows after /ticket, counts writes, log resets the count", async () => {
+    const r = repo({ tickets: "block", writeTokenRef: REF });
+    for (const res of [await edit(r, "g2"), await sh(r, "g2", "git commit -m x"), await sh(r, "g2", "git status && git -C . commit -am y"), await sh(r, "g2", "git commit -m x", "PowerShell"), await sh(r, "g2", "git commit -m x", "mcp__win__PowerShell")]) {
+      assert.match(res.deny ?? "", /Bind this session to a board task first: \/ticket T### or \/ticket new "title"/);
+    }
+    for (const tool of ["Write", "MultiEdit", "NotebookEdit"]) {
+      const res = await evaluate({ session_id: "g2", cwd: r.root, tool_name: tool, tool_input: { file_path: join(r.root, "n.ipynb"), notebook_path: join(r.root, "n.ipynb") } });
+      assert.ok(res.deny, tool);
+    }
+    await cli(r, "g2", "T5");
+    assert.equal((await edit(r, "g2")).deny, undefined);
+    assert.equal((await sh(r, "g2", "git commit -m x")).deny, undefined);
+    assert.equal(cacheOf(r.root, "g2").writesSinceLog, 2);
+    await cli(r, "g2", "log", "did it");
+    assert.equal(cacheOf(r.root, "g2").writesSinceLog, 0);
+  });
+
+  await t("guard: not a commit, not gated (echo git commit, git status, plain reads); .maple/ writes and the /ticket CLI are always allowed", async () => {
+    const r = repo({ tickets: "block", writeTokenRef: REF });
+    for (const cmd of ["echo git commit", "git status", "git log --oneline", 'git commit-tree HEAD^{tree}', `node "${CLI}" T5 --session s`, "ls"]) {
+      assert.equal((await sh(r, "g3", cmd)).deny, undefined, cmd);
+    }
+    assert.equal((await evaluate({ session_id: "g3", cwd: r.root, tool_name: "Read", tool_input: { file_path: join(r.root, "a.txt") } })).deny, undefined);
+    assert.equal((await edit(r, "g3", ".maple/tickets/g3.json")).deny, undefined);
+    assert.equal((await edit(r, "g3", ".maple/reminders.jsonl")).deny, undefined);
+    assert.ok((await edit(r, "g3", "docs/.maple-not/x.md")).deny, "only the real .maple folder is exempt");
+  });
+
+  await t("guard: desk down or unconfigured never blocks (even in block mode); off is inert; no session id is inert; roles get no exemption", async () => {
+    const down = repo({ tickets: "block", writeTokenRef: REF });
+    mkdirSync(join(down.root, ".maple", "tickets"), { recursive: true });
+    writeFileSync(cachePath(down.root, "g4"), JSON.stringify({ ticket: null, desk: { up: false, reason: "down" } }));
+    const res = await edit(down, "g4");
+    assert.equal(res.deny, undefined);
+    assert.match(res.warns.join(""), /desk is unavailable/);
+    assert.equal(eventsOf(down.root)[0].verdict, "desk-unavailable");
+    assert.equal((await edit(repo({ tickets: "block" }), "g4")).warns.length, 0, "no writeTokenRef = unconfigured, never blocks");
+    assert.equal((await edit(repo({ tickets: "off", writeTokenRef: REF }), "g4")).warns.length, 0);
+    const blk = repo({ tickets: "block", writeTokenRef: REF });
+    assert.equal((await edit(blk, "")).deny, undefined);
+    mkdirSync(join(blk.root, ".maple"), { recursive: true });
+    writeFileSync(join(blk.root, ".maple", "session-roles.json"), JSON.stringify([{ sessionId: "g5", role: "pm" }]));
+    assert.ok((await edit(blk, "g5")).deny, "a pm session still needs a ticket");
+  });
+
+  await t("worktrees share the main checkout's cache (no git spawn needed to find it)", async () => {
+    const r = repo({ tickets: "block", writeTokenRef: REF });
+    const wt = join(r.root, ".worktrees", "slot");
+    git(r.root, "worktree", "add", "-q", "-b", "agent/slot", wt);
+    assert.equal(realpathSync.native(mainRootFs(wt)).toLowerCase(), realpathSync.native(r.root).toLowerCase());
+    writeFileSync(join(wt, "maple.config.json"), readFileSync(join(r.root, "maple.config.json")));
+    const x = await proc(CLI, ["T5", "--session", "wt1", "--cwd", wt], { cwd: wt, env: r.env });
+    assert.equal(x.code, 0, x.stderr);
+    assert.equal(existsSync(cachePath(r.root, "wt1")), true);
+    assert.equal((await evaluate({ session_id: "wt1", cwd: wt, tool_name: "Edit", tool_input: { file_path: join(wt, "a.txt") } })).deny, undefined);
+  });
+
+  const call = (log, kind = "ok", body = { app: "DemoApp" }) => (target, method, path, payload) => { log.push({ method, path, payload }); return { kind, status: 200, body }; };
+  const deskOf = () => ({ apiUrl: API });
+
+  await t("SessionStart: up = bind hint in additionalContext; down / old / no desk / unconfigured = loud systemMessage, cached as unavailable, never blocking; resume keeps the ticket", () => {
+    const r = repo(CFG);
+    const base = { cwd: r.root, session_id: "h1", hook_event_name: "SessionStart" };
+    const log = [];
+    let { out } = hookRun(base, { call: call(log), desk: deskOf });
+    assert.match(out.hookSpecificOutput.additionalContext, /Bind a ticket before changing anything: \/ticket T### or \/ticket new "title"/);
+    assert.equal(out.systemMessage, undefined);
+    assert.deepEqual(log.map((l) => l.path), ["/v1/tickets/health"]);
+    assert.equal(cacheOf(r.root, "h1").desk.up, true);
+    for (const [kind, re, reason] of [["down", /not reachable/, "down"], ["old", /does not know tickets/, "old"], ["no-credential", /not stored/, "no-credential"]]) {
+      ({ out } = hookRun({ ...base, session_id: "h-" + kind }, { call: call([], kind), desk: deskOf }));
+      assert.match(out.systemMessage, re);
+      assert.equal(cacheOf(r.root, "h-" + kind).desk.reason, reason);
+    }
+    ({ out } = hookRun({ ...base, session_id: "h-nd" }, { call: call([]), desk: () => null }));
+    assert.match(out.systemMessage, /no desk found/);
+    ({ out } = hookRun({ ...base, cwd: repo({ tickets: "warn" }).root }, { call: call([]) }));
+    assert.match(out.systemMessage, /not configured/);
+    assert.ok(eventsOf(r.root).some((e) => e.kind === "session-start" && e.desk === "down"));
+    writeFileSync(cachePath(r.root, "h1"), JSON.stringify({ ticket: { task_ref: "#T5" }, writesSinceLog: 2 }));
+    ({ out } = hookRun(base, { call: call([]), desk: deskOf }));
+    assert.match(out.hookSpecificOutput.additionalContext, /already holds #T5/);
+    assert.equal(cacheOf(r.root, "h1").ticket.task_ref, "#T5");
+    assert.equal(hookRun({ ...base, cwd: repo({ tickets: "off", writeTokenRef: REF }).root }).out, null);
+  });
+
+  await t("Stop: block once when a bound session changed things since its last log; warn mode only a systemMessage; nothing when logged, unbound, or already continued", () => {
+    const stop = (r, sid, extra = {}) => hookRun({ cwd: r.root, session_id: sid, hook_event_name: "Stop", ...extra }).out;
+    const seed = (r, sid, c) => { mkdirSync(join(r.root, ".maple", "tickets"), { recursive: true }); writeFileSync(cachePath(r.root, sid), JSON.stringify(c)); };
+    const b = repo({ tickets: "block", writeTokenRef: REF });
+    seed(b, "s1", { ticket: { task_ref: "#T5" }, writesSinceLog: 3 });
+    assert.deepEqual(stop(b, "s1"), { decision: "block", reason: 'Log what you did on your ticket: /ticket log "..."' });
+    const again = stop(b, "s1", { stop_hook_active: true });
+    assert.equal(again.decision, undefined, "never a second block in the same stop");
+    assert.match(again.systemMessage, /Log what you did/);
+    seed(b, "s2", { ticket: { task_ref: "#T5" }, writesSinceLog: 0 });
+    assert.equal(stop(b, "s2"), null);
+    seed(b, "s3", { ticket: null, writesSinceLog: 4 });
+    assert.equal(stop(b, "s3"), null);
+    const w = repo(CFG);
+    seed(w, "s4", { ticket: { task_ref: "#T5" }, writesSinceLog: 1 });
+    const o = stop(w, "s4");
+    assert.equal(o.decision, undefined);
+    assert.match(o.systemMessage, /Log what you did/);
+  });
+
+  await t("SessionEnd: unbinds with reason session-end and clears the cache; a failing desk never throws", () => {
+    const r = repo(CFG);
+    mkdirSync(join(r.root, ".maple", "tickets"), { recursive: true });
+    writeFileSync(cachePath(r.root, "e1"), JSON.stringify({ ticket: { task_ref: "#T5" }, writesSinceLog: 1 }));
+    const log = [];
+    hookRun({ cwd: r.root, session_id: "e1", hook_event_name: "SessionEnd" }, { call: call(log), desk: deskOf });
+    assert.deepEqual(log.map((l) => [l.path, l.payload.reason]), [["/v1/tickets/unbind", "session-end"]]);
+    assert.equal(cacheOf(r.root, "e1").ticket, null);
+    writeFileSync(cachePath(r.root, "e2"), JSON.stringify({ ticket: { task_ref: "#T5" } }));
+    assert.equal(hookRun({ cwd: r.root, session_id: "e2", hook_event_name: "SessionEnd" }, { call: call([], "down"), desk: deskOf }).out, null);
+    assert.equal(cacheOf(r.root, "e2").ticket.task_ref, "#T5");
+  });
+
+  await t("hook process chain: SessionStart through maple-secret health-checks the fake desk; Stop blocks once on stdout; unconfigured stays quiet outside git", async () => {
+    const r = repo({ tickets: "block", writeTokenRef: REF });
+    const ev = (name, extra = {}) => JSON.stringify({ cwd: r.root, session_id: "p1", hook_event_name: name, ...extra });
+    let x = await proc(HOOK, [], { cwd: r.root, env: r.env, input: ev("SessionStart") });
+    assert.equal(x.code, 0, x.stderr);
+    assert.match(JSON.parse(x.stdout).hookSpecificOutput.additionalContext, /DemoApp.*is up/);
+    assert.ok(desk.calls.includes("GET /v1/tickets/health"));
+    await cli(r, "p1", "T5");
+    await edit(r, "p1");
+    x = await proc(HOOK, [], { cwd: r.root, env: r.env, input: ev("Stop") });
+    assert.equal(JSON.parse(x.stdout).decision, "block");
+    x = await proc(HOOK, [], { cwd: r.root, env: r.env, input: ev("SessionEnd") });
+    assert.equal(x.code, 0);
+    assert.equal(desk.unbindReason, "session-end");
+    x = await proc(HOOK, [], { cwd: tmp, env: r.env, input: JSON.stringify({ cwd: tmp, session_id: "p2", hook_event_name: "SessionStart" }) });
+    assert.equal(x.stdout, "");
+    x = await proc(HOOK, [], { cwd: r.root, env: r.env, input: "garbage" });
+    assert.equal(x.code, 0);
+  });
+} finally {
+  server.close();
+  rmSync(tmp, { recursive: true, force: true });
+}
+console.log(`\n${n} tickets checks passed`);

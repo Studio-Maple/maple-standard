@@ -380,6 +380,36 @@
       ]
     },
     {
+      "path": "docs/session-tickets.md",
+      "title": "Session tickets (/ticket + ticket hooks)",
+      "topic": "root",
+      "audience": "the owner and anyone enabling it in a project, or reading its events to decide when to move from warn to block",
+      "authoritative_for": [
+        "the /ticket command",
+        "the maplework config block",
+        "the ticket guard and hooks",
+        "the ticket cache and events",
+        "the desk client"
+      ],
+      "anchor_type": "code",
+      "anchor_paths": [
+        "plugin/commands/ticket.md",
+        "plugin/scripts/tickets/cli.mjs",
+        "plugin/scripts/tickets/client.mjs",
+        "plugin/scripts/tickets/lib.mjs",
+        "plugin/hooks/tickets.mjs",
+        "plugin/hooks/guards/ticket-guard.mjs",
+        "plugin/hooks/guard.mjs",
+        "plugin/hooks/hooks.json",
+        "plugin/scripts/hooks/tickets.test.mjs"
+      ],
+      "related": [
+        "decisions",
+        "heartbeat",
+        "proactivity"
+      ]
+    },
+    {
       "path": "docs/standard-architecture.md",
       "title": "Standard architecture — the plugin / template / bootstrap / global split",
       "topic": "root",

@@ -149,7 +149,7 @@ export function validateConfig(config) {
   }
   checkNoExtraKeys(
     config,
-    ["$schema", "project", "repo", "worktrees", "docs", "ci", "lint", "sizeCaps", "errorTracker", "loops", "hooks", "jev", "quality", "predeploy", "deps", "supabase", "officeci", "gate", "security", "claimedGreen", "proactivity", "heartbeat"],
+    ["$schema", "project", "repo", "worktrees", "docs", "ci", "lint", "sizeCaps", "errorTracker", "loops", "hooks", "jev", "quality", "predeploy", "deps", "supabase", "officeci", "gate", "security", "claimedGreen", "proactivity", "heartbeat", "maplework"],
     "root",
     errors
   );
@@ -553,6 +553,18 @@ export function validateConfig(config) {
       if (hb.roles !== undefined && !(Array.isArray(hb.roles) && hb.roles.length > 0 && hb.roles.every(isNonEmptyString))) errors.push("heartbeat.roles: must be a non-empty array of non-empty strings");
       if (hb.minIntervalSec !== undefined && !(Number.isInteger(hb.minIntervalSec) && hb.minIntervalSec >= 1)) errors.push("heartbeat.minIntervalSec: must be an integer >= 1");
       if (hb.events !== undefined && !isNonEmptyString(hb.events)) errors.push("heartbeat.events: must be a non-empty string");
+    }
+  }
+
+  // ---- maplework (session tickets; docs/session-tickets.md) ----
+  if (config.maplework !== undefined) {
+    const mw = config.maplework;
+    if (!isPlainObject(mw)) {
+      errors.push("maplework: must be an object");
+    } else {
+      checkNoExtraKeys(mw, ["tickets", "writeTokenRef"], "maplework", errors);
+      if (mw.tickets !== undefined && !["off", "warn", "block"].includes(mw.tickets)) errors.push("maplework.tickets: must be \"off\", \"warn\" or \"block\"");
+      if (mw.writeTokenRef !== undefined && !isNonEmptyString(mw.writeTokenRef)) errors.push("maplework.writeTokenRef: must be a non-empty string (Credential Manager target name)");
     }
   }
 

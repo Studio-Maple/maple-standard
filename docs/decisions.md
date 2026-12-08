@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D094 | 2026-12-08 | Session tickets: every session works under a board-task ticket
+Production-line rule (owner, 2026-12-08): a session binds to a board task through the desk (/ticket) before it edits or commits, takes a new ticket when it changes task, and logs what it did; no task or role is exempt. Beta hooks, maplework.tickets off|warn|block, default warn, move to block after a few days of ticket-events counts; desk down or unconfigured never blocks.
+
 ## D093 | 2026-12-08 | AWS log-read cost guard
 A PreToolUse guard (aws-log-cost-guard) asks the owner before billed AWS log reads (Insights/filter scans, CloudTrail log reads, lookup-events, Athena over CloudTrail), always on in every project. KMS-encrypted CloudTrail logs make each read a paid data event.
 

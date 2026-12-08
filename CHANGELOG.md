@@ -5,6 +5,8 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+- **Session tickets (D094, owner-approved 2026-12-08).** Every session works under a board-task ticket: `/ticket T###` | `new "title"` | `log "..."` | `done` (`scripts/tickets/cli.mjs`, desk client `client.mjs` through `maple-secret` with `maplework.writeTokenRef`). `hooks/guards/ticket-guard.mjs` in the PreToolUse dispatcher gates file writes and `git commit` from a local cache (warn by default, `maplework.tickets: block` denies; desk down or unconfigured never blocks); `hooks/tickets.mjs` on SessionStart (health + bind hint), Stop (log once) and SessionEnd (unbind). New `maplework` config block (schema + validator). Tests: `tickets.test.mjs`. Doc: `docs/session-tickets.md`.
+
 ## [0.25.0] - 2026-12-08
 
 Plugin v0.25.0: ships D093 (AWS log-read cost guard) and the chapter-end default at 380K.

@@ -11,6 +11,8 @@
 //   mcp__*              loop-budget, MCP surface (D082), mutating Supabase MCP tools
 //   mcp__*__PowerShell | run_in_terminal   MCP shells: the MCP surface guard, then every shell guard above (as PowerShell)
 //
+// Session tickets (docs/session-tickets.md): ticket-guard runs last for file writes and, in every shell, only when the command is a `git commit`.
+//
 // Every call also ends with chapter-guard (D092): the once-per-crossing 380K-context nudge, folded in here so it costs no
 // process of its own (never a deny; no git).
 //
@@ -25,7 +27,7 @@ import { projectConfig } from "./guards/project.mjs";
 
 const DEADLINE_MS = 12_000; // below the hook's own timeout (hooks.json), so we answer instead of being killed
 
-const SHELL_GUARDS = ["loop-budget-guard", "hook-bypass", "deny-credential-paths", "credential-store-guard", "secret-shell-guard", "worktree-guard", "prod-migration-guard", "deploy-guard", "aws-log-cost-guard", "write-scope-guard", "link-guard", "bash-guard"];
+const SHELL_GUARDS = ["loop-budget-guard", "hook-bypass", "deny-credential-paths", "credential-store-guard", "secret-shell-guard", "worktree-guard", "prod-migration-guard", "deploy-guard", "aws-log-cost-guard", "write-scope-guard", "link-guard", "bash-guard", "ticket-guard"];
 
 // MCP servers that run shell commands (Windows-MCP PowerShell, the desktop app's terminal). Without this
 // they bypass every shell guard and the credential rule (D082/D085).
@@ -41,7 +43,7 @@ export function planFor(tool, hasCommand, rawTool = tool) {
   if (rawTool !== tool) return hasCommand ? ["mcp-surface-guard", ...SHELL_GUARDS] : ["mcp-surface-guard"];
   if (tool === "Bash" || tool === "PowerShell") return hasCommand ? SHELL_GUARDS : [];
   if (tool === "Read" || tool === "Grep" || tool === "Glob") return ["loop-budget-guard", "deny-credential-paths"];
-  if (tool === "Write" || tool === "Edit" || tool === "MultiEdit" || tool === "NotebookEdit") return ["loop-budget-guard", "write-scope-guard", "secret-write-guard", "dep-version-guard", "prod-migration-guard", "deploy-guard"];
+  if (tool === "Write" || tool === "Edit" || tool === "MultiEdit" || tool === "NotebookEdit") return ["loop-budget-guard", "write-scope-guard", "secret-write-guard", "dep-version-guard", "prod-migration-guard", "deploy-guard", "ticket-guard"];
   if (typeof tool === "string" && tool.startsWith("mcp__")) return ["loop-budget-guard", "mcp-surface-guard", "mcp-guard"];
   return [];
 }
@@ -65,7 +67,7 @@ export function buildContext(payload) {
 /** Run the guards for one call. @returns {{ deny?: string, ask?: string, warns: string[] }} */
 export async function evaluate(payload) {
   const ctx = buildContext(payload);
-  const out = { warns: [] };
+  const out = { warns: [], notices: [] };
   const loaded = {}; // guard modules imported so far, for the fail-closed fallbacks
   let timer;
   const deadline = new Promise((resolveDeadline) => {
@@ -83,6 +85,7 @@ export async function evaluate(payload) {
         if (r.deny) { out.deny = r.deny; return; }
         if (r.ask && !out.ask) out.ask = r.ask;
         if (r.warn) out.warns.push(r.warn);
+        if (r.warn && r.notice) out.notices.push(r.warn);
       } catch (err) {
         const why = `internal error in ${name} (${err instanceof Error ? err.message : err})`;
         const closed = mod?.failClosed?.(ctx, why);
@@ -124,7 +127,7 @@ async function main() {
   const hso = { hookEventName: "PreToolUse" };
   if (res.ask) { hso.permissionDecision = "ask"; hso.permissionDecisionReason = res.ask; }
   if (res.warns.length) hso.additionalContext = res.warns.join("\n");
-  if (res.ask || res.warns.length) emit(1, JSON.stringify({ hookSpecificOutput: hso }));
+  if (res.ask || res.warns.length) emit(1, JSON.stringify({ ...(res.notices.length ? { systemMessage: res.notices.join("\n") } : {}), hookSpecificOutput: hso }));
   return 0;
 }
 
