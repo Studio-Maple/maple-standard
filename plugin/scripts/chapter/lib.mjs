@@ -6,10 +6,10 @@ import { closeSync, mkdirSync, openSync, readFileSync, readSync, renameSync, sta
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
-export const DEFAULT_THRESHOLD = 370_000; // tokens; auto-compact fires at 400K
+export const DEFAULT_THRESHOLD = 380_000; // tokens; auto-compact fires at 400K
 export const AUTO_COMPACT_AT = 400_000;
 export const TAIL_BYTES = 1024 * 1024; // how much of the transcript's end is parsed per measurement
-export const SKIP_BELOW_BYTES = 300 * 1024; // a transcript this small cannot hold a 370K-token context (>= ~2.5 chars/token)
+export const SKIP_BELOW_BYTES = 300 * 1024; // a transcript this small cannot hold a 380K-token context (>= ~2.5 chars/token)
 export const CHECKPOINT_DIR = ".maple/checkpoints";
 export const EVENTS = ".maple/chapter-events.jsonl";
 export const TRIGGER_TEXT = "Run /session-end now (chapter)";

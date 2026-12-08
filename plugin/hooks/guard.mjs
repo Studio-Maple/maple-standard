@@ -11,7 +11,7 @@
 //   mcp__*              loop-budget, MCP surface (D082), mutating Supabase MCP tools
 //   mcp__*__PowerShell | run_in_terminal   MCP shells: the MCP surface guard, then every shell guard above (as PowerShell)
 //
-// Every call also ends with chapter-guard (D092): the once-per-crossing 370K-context nudge, folded in here so it costs no
+// Every call also ends with chapter-guard (D092): the once-per-crossing 380K-context nudge, folded in here so it costs no
 // process of its own (never a deny; no git).
 //
 // Output contract: deny = reason on stderr + exit 2; ask = permissionDecision JSON on stdout (exit 0);

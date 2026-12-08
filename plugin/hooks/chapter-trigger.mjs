@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // UserPromptSubmit + SessionStart hook - "chapter trigger" (docs/chapter-end.md, D092). Its per-tool-call half is
 // guards/chapter-guard.mjs inside the PreToolUse dispatcher (D065: no process of its own per tool call). Watches the
-// session's context size (the last main-chain assistant usage in the transcript) and, ONCE per crossing of 370K tokens
+// session's context size (the last main-chain assistant usage in the transcript) and, ONCE per crossing of 380K tokens
 // (auto-compact fires at 400K), injects additionalContext telling the model to run /session-end now (chapter).
 // State is per session in the OS temp dir (maple-chapter/<session>.json). It re-arms when the figure drops below the threshold,
 // when a compaction boundary appears in the transcript, on SessionStart source compact|clear, and from the

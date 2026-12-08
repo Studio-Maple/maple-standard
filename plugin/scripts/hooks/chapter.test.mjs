@@ -77,12 +77,12 @@ await t("readTail drops the partial first line; measureTranscript skips small an
   assert.equal(measureTranscript(join(d, "nope.jsonl")).method, "unreadable");
   assert.equal(measureTranscript(undefined).method, "no-transcript");
 });
-await t("threshold: default 370K, env override, junk ignored", () => {
-  assert.equal(DEFAULT_THRESHOLD, 370000);
-  assert.equal(thresholdTokens({}), 370000);
+await t("threshold: default 380K, env override, junk ignored", () => {
+  assert.equal(DEFAULT_THRESHOLD, 380000);
+  assert.equal(thresholdTokens({}), 380000);
   assert.equal(thresholdTokens({ MAPLE_CHAPTER_THRESHOLD: "1000" }), 1000);
-  assert.equal(thresholdTokens({ MAPLE_CHAPTER_THRESHOLD: "abc" }), 370000);
-  assert.equal(thresholdTokens({ MAPLE_CHAPTER_THRESHOLD: "-5" }), 370000);
+  assert.equal(thresholdTokens({ MAPLE_CHAPTER_THRESHOLD: "abc" }), 380000);
+  assert.equal(thresholdTokens({ MAPLE_CHAPTER_THRESHOLD: "-5" }), 380000);
 });
 
 // ---- trigger ----
@@ -90,18 +90,18 @@ await t("trigger: below the threshold stays silent; crossing fires once with the
   const root = repo();
   const p = transcript(mk("tr-"), [asst(usage(1, 0, 0, 200000))]);
   assert.equal(trigger(hookIn(root, p), { vars: NOENV, root, stateDir }).out, null);
-  appendFileSync(p, asst(usage(1, 100, 0, 371000)) + "\n");
+  appendFileSync(p, asst(usage(1, 100, 0, 381000)) + "\n");
   const first = trigger(hookIn(root, p), { vars: NOENV, root, stateDir }).out;
   assert.equal(first.hookSpecificOutput.hookEventName, "PreToolUse");
   assert.match(first.hookSpecificOutput.additionalContext, /Run \/session-end now \(chapter\)/);
-  assert.match(first.hookSpecificOutput.additionalContext, /371K/);
+  assert.match(first.hookSpecificOutput.additionalContext, /381K/);
   for (let i = 0; i < 3; i++) assert.equal(trigger(hookIn(root, p), { vars: NOENV, root, stateDir }).out, null, "no re-fire on later tool calls");
   assert.equal(readState(stateDir, "sess-1").fired, true);
   assert.deepEqual(ev(root).map((e) => e.verdict), ["fired"]);
 });
 await t("trigger: UserPromptSubmit uses its own event name; exactly at the threshold fires", () => {
   const root = repo();
-  const p = transcript(mk("tr-"), [asst(usage(0, 0, 0, 370000))]);
+  const p = transcript(mk("tr-"), [asst(usage(0, 0, 0, 380000))]);
   const out = trigger(hookIn(root, p, { hook_event_name: "UserPromptSubmit" }), { vars: NOENV, root, stateDir }).out;
   assert.equal(out.hookSpecificOutput.hookEventName, "UserPromptSubmit");
 });
@@ -112,7 +112,7 @@ await t("trigger: a compaction boundary (or a drop below the threshold) re-arms 
   appendFileSync(p, boundary() + "\n");
   assert.equal(trigger(hookIn(root, p), { vars: NOENV, root, stateDir }).out, null);
   assert.equal(readState(stateDir, "sess-1").fired, false, "boundary reset the state");
-  appendFileSync(p, asst(usage(1, 0, 0, 25000)) + "\n" + asst(usage(1, 0, 0, 375000)) + "\n");
+  appendFileSync(p, asst(usage(1, 0, 0, 25000)) + "\n" + asst(usage(1, 0, 0, 385000)) + "\n");
   assert.ok(trigger(hookIn(root, p), { vars: NOENV, root, stateDir }).out, "second crossing fires again");
   appendFileSync(p, asst(usage(1, 0, 0, 100000)) + "\n");
   assert.equal(trigger(hookIn(root, p), { vars: NOENV, root, stateDir }).out, null);
