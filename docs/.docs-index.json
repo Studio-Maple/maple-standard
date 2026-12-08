@@ -69,6 +69,7 @@
         "node scripts/next-task-id.mjs --add --decision --title \"...\" --body \"...\""
       ],
       "related": [
+        "ledger-flow",
         "chapter-end",
         "security-guardrails",
         "quality",
