@@ -76,14 +76,14 @@ function requireTask(text, ref) {
   if (!task) fail(`task ${ref} not found`);
   return task;
 }
-/** Ledger flow rule (D080): refuse a change that leaves the task with a problem it did not have before. */
+/** Ledger flow rule (D096): refuse a change that leaves the task with a problem it did not have before. */
 function enforceFlow(beforeText, afterText, ref, today) {
   const find = (text) => tasksIn(text).find((t) => t.id === ref);
   const before = find(beforeText), after = find(afterText);
   if (!after) return;
   const had = new Set(before ? problemsOf(before, today).errors : []);
   const added = problemsOf(after, today).errors.filter((e) => !had.has(e));
-  if (added.length) fail(`refused (ledger flow rule D080) for ${ref}:\n  - ${added.join("\n  - ")}\n  ${EXAMPLE}`);
+  if (added.length) fail(`refused (ledger flow rule D096) for ${ref}:\n  - ${added.join("\n  - ")}\n  ${EXAMPLE}`);
 }
 function write(file, text) { writeFileSync(file, text, "utf8"); }
 
@@ -119,7 +119,7 @@ export async function run(argv, env = process.env) {
     }
     // Refuse BEFORE allocating, so a refused add does not burn an ID.
     const bad = problemsOf({ checked: false, fields: Object.fromEntries(fields) }, env.MAPLE_TODAY || undefined).errors;
-    if (bad.length) fail(`refused (ledger flow rule D080): a new task needs a planned date (and a trigger if it waits).\n  - ${bad.join("\n  - ")}\n  e.g. add "Title" --planned 2026-12-10   (or planned=2026-12-10)`);
+    if (bad.length) fail(`refused (ledger flow rule D096): a new task needs a planned date (and a trigger if it waits).\n  - ${bad.join("\n  - ")}\n  e.g. add "Title" --planned 2026-12-10   (or planned=2026-12-10)`);
     const id = await allocateAndInsert({ kind: "task", section, title, body, paths: { tasks: file }, env, root });
     if (fields.length) write(file, setTaskFields(readFileSync(file, "utf8"), id, fields));
     return `Added ${id}: ${title}`;

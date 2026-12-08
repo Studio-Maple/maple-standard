@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * check-ledger.mjs - the ledger flow rule (D080, #T944): every open task carries `planned: YYYY-MM-DD`, and a task
+ * check-ledger.mjs - the ledger flow rule (D096, #T944): every open task carries `planned: YYYY-MM-DD`, and a task
  * that waits (status blocked) names a machine-readable trigger: `depends: #T###` or `waits: <owner|session X|event Y> — <what>`.
  * `blocks:` stays the human description and never satisfies the rule. An `open` task with a past `planned` date
  * and no depends/waits is OVERDUE: a warning, never a refusal.
@@ -115,7 +115,7 @@ function main(argv) {
   if (staged) {
     const bad = checkStaged(repo, today);
     if (json) console.log(JSON.stringify({ ok: bad.length === 0, files: bad }, null, 2));
-    else for (const b of bad) console.error(`ledger flow rule (D080): ${b.file} adds violations:\n${formatViolations(b.violations).replace(/^/gm, "  ")}\n  ${EXAMPLE}`);
+    else for (const b of bad) console.error(`ledger flow rule (D096): ${b.file} adds violations:\n${formatViolations(b.violations).replace(/^/gm, "  ")}\n  ${EXAMPLE}`);
     return bad.length && !warn ? 1 : 0;
   }
   if (!files.length) { console.error("usage: check-ledger.mjs <tasks.md> [...] [--warn] [--json]  |  --staged [--repo <dir>]"); return 2; }

@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D096 | 2026-12-08 | Ledger flow rule: every open task is scheduled and names what it waits on
+Owner rule, 2026-12-09. Every open task carries planned: YYYY-MM-DD, and a waiting task names its trigger (depends: #T### or waits: owner|session|event). It is enforced at write time by task.mjs, check-ledger.mjs, the ledger-guard hook and an intent-repo pre-commit hook. #T944, doc: [[ledger-flow]].
+
 ## D095 | 2026-12-08 | Telegram bridge kit
 Bridge folders carry bridge.json; SessionStart injects the role and a bridge-up ping order, a Stop hook enforces the ping once, tool search is off in the folder, and a 10-minute Task Scheduler watchdog alerts through the other bridge's bot (owner-approved 2026-12-08). See docs/telegram-bridges.md.
 

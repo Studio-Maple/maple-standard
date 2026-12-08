@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * install-ledger-hook.mjs - install the ledger flow rule (D080, #T944) as a git pre-commit hook in an intent repo
+ * install-ledger-hook.mjs - install the ledger flow rule (D096, #T944) as a git pre-commit hook in an intent repo
  * (a plain git repo holding tasks.md, e.g. maplelens-intent, caller-intent, or the merged MapleIntent with one folder per app).
  *
  * Same pattern as prepush/install-hooks.mjs: an ABSOLUTE core.hooksPath into the git COMMON dir (<common>/maple-hooks), so
@@ -24,7 +24,7 @@ const git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8", stdio
 
 export function stub(common) {
   return `#!/bin/sh
-# pre-commit: ledger flow rule (D080), written by install-ledger-hook.mjs. Do not edit.
+# pre-commit: ledger flow rule (D096), written by install-ledger-hook.mjs. Do not edit.
 # Refuses a commit that adds a violation to any staged tasks.md. Fails CLOSED when the checker or node is missing.
 for v in $(git rev-parse --local-env-vars 2>/dev/null); do unset "$v"; done
 top="$(git rev-parse --show-toplevel 2>/dev/null)"

@@ -10,7 +10,7 @@ code: [plugin/scripts/docs/check-ledger.mjs, plugin/scripts/docs/task.mjs, plugi
 ---
 # Ledger flow rule
 
-Owner rule ([[decisions]] D080, #T944): no unscheduled tasks, and no task that waits silently. Enforced at write time.
+Owner rule ([[decisions]] D096, #T944): no unscheduled tasks, and no task that waits silently. Enforced at write time.
 
 ## Rule
 

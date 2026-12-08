@@ -5,7 +5,11 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
-- **Ledger flow rule (D080, #T944).** Every open task needs `planned: YYYY-MM-DD`; a waiting task needs `depends: #T###` or `waits: owner|session <name>|event <x> — <what>`. Enforced by `task.mjs` (add/set refuse), `check-ledger.mjs` (validator, `--warn`, `--json`, `--staged`), the PreToolUse `ledger-guard` (edits and shell writes to `docs.tasks`), and `install-ledger-hook.mjs` (intent-repo pre-commit). Doc: `docs/ledger-flow.md`. Tests: `check-ledger.test.mjs`; new `test:plugin-docs` suite.
+## [0.28.0] - 2026-12-09
+
+Plugin v0.28.0: ledger flow rule (D096, owner rule 2026-12-09).
+
+- **Ledger flow rule (D096, #T944).** Every open task needs `planned: YYYY-MM-DD`; a waiting task needs `depends: #T###` or `waits: owner|session <name>|event <x> — <what>`. Enforced by `task.mjs` (add/set refuse), `check-ledger.mjs` (validator, `--warn`, `--json`, `--staged`), the PreToolUse `ledger-guard` (edits and shell writes to `docs.tasks`), and `install-ledger-hook.mjs` (intent-repo pre-commit). Doc: `docs/ledger-flow.md`. Tests: `check-ledger.test.mjs`; new `test:plugin-docs` suite.
 
 ## [0.27.0] - 2026-12-08
 

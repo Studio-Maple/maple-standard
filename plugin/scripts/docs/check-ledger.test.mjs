@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Ledger flow rule (D080, #T944): validator, task.mjs refusals, the PreToolUse guard and the pre-commit hook.
+// Ledger flow rule (D096, #T944): validator, task.mjs refusals, the PreToolUse guard and the pre-commit hook.
 // Run: node plugin/scripts/docs/check-ledger.test.mjs
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
