@@ -41,6 +41,7 @@ is untouched by the generator.
 - [[session-tickets]] — every session holds a ticket for a board task before it changes anything, takes a new ticket when it moves to another task, and logs what it did; the desk keeps the work log. Config keys, modes, hooks, events and the warn-to-block plan.
 - [[standard-architecture]] — the standard's four-way split (plugin / user-global / stamped files / template), the `maple.config.json` schema, and the `/adopt-standard` sequence.
 - [[tasks]] — open tasks only (`#T###`). Done tasks are swept; the record lives in CHANGELOG/git.
+- [[telegram-bridges]] — how an always-on Telegram bridge session is forced to take its relay role (SessionStart context, tool search off, "bridge up" ping + Stop check) and how a dead bridge raises an alert (Task Scheduler watchdog).
 <!-- catalog:end -->
 
 ## Conventions

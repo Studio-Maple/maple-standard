@@ -5,6 +5,12 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-08
+
+Plugin v0.27.0: Telegram bridge kit (D095, owner-approved 2026-12-08).
+
+- **Bridge kit.** `plugin/scripts/bridge/`: per-folder `bridge.json`; SessionStart hook injecting the bridge role and a first-action "bridge up" ping order; Stop hook that blocks once if the ping never happened; `watchdog.mjs` (session alive, login valid, backlog via `getWebhookInfo`, one alert per outage through the other bridge's bot plus a Windows toast, `--dry-run`); `register-watchdog.mjs` for the 10-minute Task Scheduler job. Tool search is turned off per folder with `ENABLE_TOOL_SEARCH=false`. Tests: `bridge.test.mjs`. Doc: `docs/telegram-bridges.md`.
+
 ## [0.26.0] - 2026-12-08
 
 Plugin v0.26.0: ships D094 (session tickets: every session works under a board-task ticket, warn mode by default).

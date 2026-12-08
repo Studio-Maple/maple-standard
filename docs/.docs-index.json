@@ -451,6 +451,27 @@
         "maplelens",
         "rollout"
       ]
+    },
+    {
+      "path": "docs/telegram-bridges.md",
+      "title": "Telegram bridges (bridge kit)",
+      "topic": "root",
+      "audience": "the owner and any agent wiring or debugging a Telegram bridge folder",
+      "authoritative_for": [
+        "bridge.json",
+        "the bridge SessionStart and Stop hooks",
+        "the bridge watchdog and its scheduled task"
+      ],
+      "anchor_type": "code",
+      "anchor_paths": [
+        "plugin/scripts/bridge/lib.mjs",
+        "plugin/scripts/bridge/session-start.mjs",
+        "plugin/scripts/bridge/stop.mjs",
+        "plugin/scripts/bridge/watchdog.mjs",
+        "plugin/scripts/bridge/register-watchdog.mjs",
+        "plugin/scripts/hooks/bridge.test.mjs"
+      ],
+      "related": []
     }
   ]
 }
