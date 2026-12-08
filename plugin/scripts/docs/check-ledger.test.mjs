@@ -1,0 +1,145 @@
+#!/usr/bin/env node
+// Ledger flow rule (D080, #T944): validator, task.mjs refusals, the PreToolUse guard and the pre-commit hook.
+// Run: node plugin/scripts/docs/check-ledger.test.mjs
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { checkText, newViolations } from "./check-ledger.mjs";
+import { install } from "./install-ledger-hook.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const CHECK = join(HERE, "check-ledger.mjs"), TASK = join(HERE, "task.mjs");
+const { evaluate } = await import(pathToFileURL(join(HERE, "..", "..", "hooks", "guard.mjs")).href);
+let failed = 0;
+const check = (name, ok, detail = "") => { console.log(`  ${ok ? "PASS" : "FAIL"}  ${name}${detail ? ` — ${detail}` : ""}`); if (!ok) failed++; };
+const TODAY = "2026-12-09";
+const L = (id, fields = {}, box = " ") => `- [${box}] **#T${id} — Title ${id}.** body\n${Object.entries(fields).map(([k, v]) => `  ${k}: ${v}\n`).join("")}\n`;
+const ledger = (...t) => `# Tasks\n\n## Inbox\n\n${t.join("")}`;
+const ids = (r) => r.violations.map((v) => v.id).join(",");
+const node = (args, o = {}) => spawnSync(process.execPath, args, { encoding: "utf8", ...o });
+
+// --- validator rules
+let r = checkText(ledger(L(1, { planned: "2026-12-10" }), L(2, {}), L(3, { planned: "12/10" })), TODAY);
+check("open task without planned fails; bad date fails", ids(r) === "#T2,#T3", JSON.stringify(r.violations));
+check("done, cancelled and checked tasks need nothing", checkText(ledger(L(1, { status: "done" }), L(2, { status: "cancelled" }), L(3, {}, "x")), TODAY).violations.length === 0);
+r = checkText(ledger(L(1, { planned: "2026-12-10", status: "blocked" }), L(2, { planned: "2026-12-10", status: "blocked", blocks: "waiting for stuff" })), TODAY);
+check("blocked without depends/waits fails; blocks: alone does not satisfy", ids(r) === "#T1,#T2");
+const ok = [{ depends: "#T5" }, { depends: "#T5, #T6" }, { waits: "owner — approve the cost" }, { waits: "session pm-vehagita — review" }, { waits: "event 2026-12-20 — vendor reply" }, { waits: "event desk restart — needs it" }];
+check("every trigger form satisfies a blocked task", ok.every((f) => checkText(ledger(L(1, { planned: "2026-12-10", status: "blocked", ...f })), TODAY).violations.length === 0));
+const bad = [{ depends: "T5" }, { depends: "soon" }, { waits: "owner" }, { waits: "someone — x" }, { waits: "session — x" }, { waits: "event — x" }];
+check("malformed depends/waits fail", bad.every((f) => checkText(ledger(L(1, { planned: "2026-12-10", ...f })), TODAY).violations.length === 1));
+r = checkText(ledger(L(1, { planned: "2026-12-20" }), L(2, { planned: "2026-12-09" }), L(3, { planned: "2026-12-01" }), L(4, { planned: "2026-12-01", depends: "#T1" }), L(5, { planned: "2026-12-01", status: "in progress" })), TODAY);
+check("future planned = queued, past planned open = overdue WARNING (not a violation)", r.violations.length === 0 && r.warnings.map((w) => w.id).join() === "#T3", JSON.stringify(r));
+const before = ledger(L(1, {}), L(2, { planned: "2026-12-10" }));
+check("pre-existing violations do not count as new", newViolations(before, before.replace("body", "body2"), TODAY).length === 0);
+check("a new violation does", newViolations(before, before + L(9, {}), TODAY).map((v) => v.id).join() === "#T9");
+
+// --- CLI
+const base = realpathSync(mkdtempSync(join(tmpdir(), "maple-ledger-")));
+try {
+  const f = join(base, "tasks.md");
+  writeFileSync(f, ledger(L(1, {}), L(2, { planned: "2026-12-10" })));
+  let p = node([CHECK, f, "--today", TODAY]);
+  check("CLI exits 1 and lists `#T### — what is missing`", p.status === 1 && /^#T1 — missing `planned/m.test(p.stdout), p.stdout);
+  p = node([CHECK, f, "--warn", "--today", TODAY]);
+  check("--warn prints but exits 0", p.status === 0 && /#T1 — /.test(p.stdout));
+  p = node([CHECK, f, "--json", "--today", TODAY]);
+  const j = JSON.parse(p.stdout);
+  check("--json is machine-readable", p.status === 1 && j.ok === false && j.files[0].violations[0].id === "#T1");
+  writeFileSync(f, ledger(L(2, { planned: "2026-12-10" })));
+  check("clean ledger exits 0", node([CHECK, f, "--today", TODAY]).status === 0);
+
+  // --- task.mjs
+  const repo = join(base, "repo"); mkdirSync(repo);
+  node(["-e", "0"]); spawnSync("git", ["init", "-q"], { cwd: repo });
+  const tasks = join(repo, "tasks.md");
+  writeFileSync(join(repo, "maple.config.json"), JSON.stringify({ docs: { tasks } }));
+  writeFileSync(tasks, ledger(L(1, { planned: "2026-12-10" }), L(2, {})));
+  const env = { ...process.env, MAPLE_ID_STORE_DIR: join(base, "ids"), MAPLE_ID_SHARED: "0", MAPLE_TODAY: TODAY };
+  const t = (...a) => node([TASK, "--root", repo, ...a], { env });
+  p = t("add", "No date");
+  check("add without planned is refused with an example, no ID burned", p.status !== 0 && /planned/.test(p.stderr) && /--planned 2026-1/.test(p.stderr) && !/#T3/.test(readFileSync(tasks, "utf8")), p.stderr);
+  p = t("add", "Bad", "--planned", "tomorrow");
+  check("add with a non-date planned is refused", p.status !== 0 && /invalid planned/.test(p.stderr));
+  p = t("add", "Waiter", "--planned", "2026-12-12", "status=blocked");
+  check("add blocked without a trigger is refused", p.status !== 0 && /depends/.test(p.stderr) && /waits/.test(p.stderr));
+  p = t("add", "Good", "--planned", "2026-12-12", "--set", "depends=#T1");
+  check("add --planned works (and takes depends)", p.status === 0 && /planned: 2026-12-12/.test(readFileSync(tasks, "utf8")), p.stderr);
+  p = t("add", "Inline date", "planned=2026-12-13");
+  check("add accepts planned=DATE as key=value", p.status === 0, p.stderr);
+  p = t("set", "1", "status=blocked");
+  check("set status=blocked without depends/waits is refused", p.status !== 0 && /blocked but waits on nothing/.test(p.stderr) && !/blocked/.test(readFileSync(tasks, "utf8").split("#T1 ")[1].split("- [")[0]), p.stderr);
+  p = t("set", "1", "status=blocked", "waits=owner — approve the cost");
+  check("set blocked with waits passes", p.status === 0, p.stderr);
+  p = t("set", "1", "waits=");
+  check("removing the only trigger from a blocked task is refused", p.status !== 0, p.stderr);
+  p = t("set", "1", "depends=#T2", "due=2026-12-30", "parent=#T2", "phases=a,b", "phase=a");
+  check("set accepts depends/due/parent/phases/phase", p.status === 0 && /phase: a/.test(readFileSync(tasks, "utf8")), p.stderr);
+  p = t("set", "2", "priority=P1");
+  check("set on a legacy task lacking planned is not blocked for an unrelated field (backfill)", p.status === 0, p.stderr);
+  p = t("set", "2", "status=blocked", "blocks=x");
+  check("blocks: alone does not satisfy set", p.status !== 0);
+  p = t("set", "2", "planned=soon");
+  check("set planned rejects a non-date", p.status !== 0 && /invalid planned/.test(p.stderr));
+  p = t("set", "2", "planned=2026-12-15");
+  check("set planned works", p.status === 0 && /planned: 2026-12-15/.test(readFileSync(tasks, "utf8")), p.stderr);
+  p = t("set", "1", "status=cancelled");
+  check("cancelled needs neither field", p.status === 0, p.stderr);
+  p = t("done", "2");
+  check("done needs neither field", p.status === 0, p.stderr);
+
+  // --- PreToolUse guard
+  const proj = join(base, "proj"); mkdirSync(proj); spawnSync("git", ["init", "-q"], { cwd: proj });
+  const ptasks = join(proj, "docs", "tasks.md"); mkdirSync(join(proj, "docs"));
+  writeFileSync(join(proj, "maple.config.json"), JSON.stringify({ project: { name: "t", slug: "t" } }));
+  const content = ledger(L(1, {}), L(2, { planned: "2026-12-10" }));
+  writeFileSync(ptasks, content);
+  const run = (tool, input) => evaluate({ tool_name: tool, tool_input: input, cwd: proj });
+  let g = await run("Write", { file_path: ptasks, content: content + L(3, {}) });
+  check("guard: Write adding a violation is denied", !!g.deny && /#T3 — missing/.test(g.deny), g.deny);
+  g = await run("Write", { file_path: ptasks, content: content + L(3, { planned: "2026-12-11" }) });
+  check("guard: Write that adds nothing bad is allowed despite pre-existing #T1", !g.deny);
+  g = await run("Edit", { file_path: ptasks, old_string: "body\n  planned: 2026-12-10", new_string: "body" });
+  check("guard: Edit removing planned is denied", !!g.deny && /#T2/.test(g.deny), g.deny);
+  g = await run("Edit", { file_path: ptasks, old_string: "Title 1", new_string: "Renamed" });
+  check("guard: Edit on a legacy-violating task (unrelated) is allowed", !g.deny);
+  g = await run("MultiEdit", { file_path: ptasks, edits: [{ old_string: "Title 2", new_string: "Two" }, { old_string: "planned: 2026-12-10", new_string: "status: blocked\n  planned: 2026-12-10" }] });
+  check("guard: MultiEdit leaving a task blocked without trigger is denied", !!g.deny && /#T2/.test(g.deny), g.deny);
+  g = await run("Edit", { file_path: join(proj, "docs", "other.md"), old_string: "a", new_string: "b" });
+  check("guard: other files are untouched", !g.deny);
+  g = await run("Bash", { command: `echo "- [ ] **#T9 — x.**" >> ${ptasks.replace(/\\/g, "/")}` });
+  check("guard: shell redirect into the ledger is denied", !!g.deny && /task\.mjs/.test(g.deny), g.deny);
+  g = await run("Bash", { command: `sed -i 's/Title/T/' ${ptasks.replace(/\\/g, "/")}` });
+  check("guard: sed -i on the ledger is denied", !!g.deny);
+  g = await run("Bash", { command: `node plugin/scripts/docs/task.mjs set 1 priority=P1 && cat ${ptasks.replace(/\\/g, "/")}` });
+  check("guard: task.mjs and reads are allowed", !g.deny);
+  writeFileSync(join(proj, "maple.config.json"), JSON.stringify({ hooks: { ledgerGuard: "off" } }));
+  g = await evaluate({ tool_name: "Write", tool_input: { file_path: ptasks, content: content + L(3, {}) }, cwd: join(proj, "docs") });
+  check("guard: hooks.ledgerGuard=off disables it", !g.deny);
+
+  // --- pre-commit hook in a plain intent repo (merged MapleIntent layout: one folder per app)
+  const intent = join(base, "intent"); mkdirSync(join(intent, "appa"), { recursive: true });
+  const gi = (...a) => spawnSync("git", a, { cwd: intent, encoding: "utf8" });
+  gi("init", "-q"); gi("config", "user.email", "t@t"); gi("config", "user.name", "t");
+  const ia = join(intent, "appa", "tasks.md");
+  writeFileSync(ia, ledger(L(1, {})));
+  const res = install(intent);
+  check("installer installs and is idempotent", res.ok && install(intent, { check: true }).ok && install(intent).problems.length === 0, JSON.stringify(res));
+  let c = gi("add", "."); c = gi("commit", "-m", "legacy");
+  check("hook: first commit of a file whose violations are pre-existing still has to be clean (new file = all new)", c.status !== 0 && /#T1 — missing/.test(c.stderr), c.stderr);
+  writeFileSync(ia, ledger(L(1, { planned: "2026-12-10" })));
+  gi("add", "."); c = gi("commit", "-m", "clean");
+  check("hook: clean commit passes", c.status === 0, c.stderr);
+  writeFileSync(ia, ledger(L(1, { planned: "2026-12-10" }), L(2, {})));
+  gi("add", "."); c = gi("commit", "-m", "adds violation");
+  check("hook: commit adding a violation is refused (nested folder tasks.md)", c.status !== 0 && /#T2 — missing/.test(c.stderr), c.stderr);
+  gi("reset", "-q"); writeFileSync(join(intent, "notes.md"), "x"); gi("add", "notes.md"); c = gi("commit", "-m", "unrelated");
+  check("hook: unrelated commit passes while a bad file is unstaged", c.status === 0, c.stderr);
+  const bad2 = ledger(L(1, { planned: "2026-12-10" }), L(5, {}));
+  writeFileSync(ia, bad2); gi("add", "."); gi("config", "--unset", "core.hooksPath");
+  check("installer --check detects a reset hooksPath", !install(intent, { check: true }).ok);
+} finally { rmSync(base, { recursive: true, force: true }); }
+if (failed) { console.error(`${failed} assertion(s) FAILED`); process.exit(1); }
+console.log("check-ledger: all assertions passed.");

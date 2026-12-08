@@ -153,6 +153,28 @@
       ]
     },
     {
+      "path": "docs/ledger-flow.md",
+      "title": "Ledger flow rule (planned date + waits-on trigger)",
+      "topic": "root",
+      "audience": "agents and the owner writing or backfilling tasks.md",
+      "authoritative_for": [
+        "the ledger flow rule syntax",
+        "the validator",
+        "its three enforcement points"
+      ],
+      "anchor_type": "code",
+      "anchor_paths": [
+        "plugin/scripts/docs/check-ledger.mjs",
+        "plugin/scripts/docs/task.mjs",
+        "plugin/scripts/docs/install-ledger-hook.mjs",
+        "plugin/hooks/guards/ledger-guard.mjs",
+        "plugin/scripts/docs/check-ledger.test.mjs"
+      ],
+      "related": [
+        "decisions"
+      ]
+    },
+    {
       "path": "docs/log.md",
       "title": "Session log",
       "topic": "root",

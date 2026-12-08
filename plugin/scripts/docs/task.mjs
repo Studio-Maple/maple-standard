@@ -7,9 +7,11 @@ import { fileURLToPath } from "node:url";
 import { resolveDocsConfig } from "./lib/config.mjs";
 import { allocateAndInsert } from "./next-task-id.mjs";
 import { setTaskFields } from "../agent-wt/task-fields.mjs";
+import { EXAMPLE, problemsOf, tasksIn } from "./check-ledger.mjs";
 
 const STATUSES = new Set(["open", "in progress", "blocked", "review", "done", "failed", "cancelled"]);
-const KEYS = new Set(["status", "priority", "area", "plain", "goal", "size", "worktree", "landed", "blocks", "by"]);
+const KEYS = new Set(["status", "priority", "area", "plain", "goal", "size", "worktree", "landed", "blocks", "by", "planned", "due", "depends", "parent", "phases", "phase", "waits"]);
+const DATE_KEYS = new Set(["planned", "due"]);
 const taskLine = /^- \[([ x])\] \*\*#T(\d+) — (.*?)\.\*\*(.*)$/;
 
 function fail(message) { throw new Error(message); }
@@ -55,6 +57,7 @@ function parseField(value) {
   const fieldValue = value.slice(i + 1);
   if (!KEYS.has(key)) fail(`invalid task field: ${key}`);
   if (key === "status" && !STATUSES.has(fieldValue)) fail(`invalid status: ${fieldValue}`);
+  if (DATE_KEYS.has(key) && fieldValue && !/^\d{4}-\d{2}-\d{2}$/.test(fieldValue)) fail(`invalid ${key}: ${fieldValue} (use YYYY-MM-DD, e.g. ${key}=2026-12-10)`);
   return [key, fieldValue];
 }
 function parse(argv) {
@@ -68,24 +71,19 @@ function parse(argv) {
   if (root && app) fail("use either --root or --app, not both");
   return { root, app, args };
 }
-function tasksIn(text) {
-  const lines = text.split(/\r?\n/), tasks = [];
-  for (let i = 0; i < lines.length; i++) {
-    const m = taskLine.exec(lines[i]);
-    if (!m) continue;
-    const fields = {};
-    for (let j = i + 1; j < lines.length && !/^- \[[^\]]+\] /.test(lines[j]); j++) {
-      const f = /^(?: {2,}|\t+)([^:\s][^:]*):\s?(.*)$/.exec(lines[j]);
-      if (f) fields[f[1]] = f[2];
-    }
-    tasks.push({ line: i, checked: m[1] === "x", id: `#T${m[2]}`, title: m[3], fields });
-  }
-  return tasks;
-}
 function requireTask(text, ref) {
   const task = tasksIn(text).find((item) => item.id === ref);
   if (!task) fail(`task ${ref} not found`);
   return task;
+}
+/** Ledger flow rule (D080): refuse a change that leaves the task with a problem it did not have before. */
+function enforceFlow(beforeText, afterText, ref, today) {
+  const find = (text) => tasksIn(text).find((t) => t.id === ref);
+  const before = find(beforeText), after = find(afterText);
+  if (!after) return;
+  const had = new Set(before ? problemsOf(before, today).errors : []);
+  const added = problemsOf(after, today).errors.filter((e) => !had.has(e));
+  if (added.length) fail(`refused (ledger flow rule D080) for ${ref}:\n  - ${added.join("\n  - ")}\n  ${EXAMPLE}`);
 }
 function write(file, text) { writeFileSync(file, text, "utf8"); }
 
@@ -107,17 +105,21 @@ export async function run(argv, env = process.env) {
   }
   if (verb === "add") {
     const title = rest.shift();
-    if (!title) fail("usage: add <title> [--body ...] [--section ...] [--set key=value]");
+    if (!title) fail("usage: add <title> --planned YYYY-MM-DD [--body ...] [--section ...] [--set key=value]");
     let body = "No details.", section = "Inbox";
     const fields = [];
     for (let i = 0; i < rest.length; i++) {
       if (rest[i] === "--body") body = rest[++i] ?? fail("--body requires a value");
       else if (rest[i] === "--section") section = rest[++i] ?? fail("--section requires a value");
+      else if (rest[i] === "--planned") fields.push(parseField(`planned=${rest[++i] ?? fail("--planned requires YYYY-MM-DD")}`));
       else if (rest[i] === "--set") fields.push(parseField(rest[++i] ?? fail("--set requires key=value")));
       // Accept `--set a=b c=d` as well as repeated --set flags.
       else if (rest[i].includes("=")) fields.push(parseField(rest[i]));
       else fail(`unknown argument: ${rest[i]}`);
     }
+    // Refuse BEFORE allocating, so a refused add does not burn an ID.
+    const bad = problemsOf({ checked: false, fields: Object.fromEntries(fields) }, env.MAPLE_TODAY || undefined).errors;
+    if (bad.length) fail(`refused (ledger flow rule D080): a new task needs a planned date (and a trigger if it waits).\n  - ${bad.join("\n  - ")}\n  e.g. add "Title" --planned 2026-12-10   (or planned=2026-12-10)`);
     const id = await allocateAndInsert({ kind: "task", section, title, body, paths: { tasks: file }, env, root });
     if (fields.length) write(file, setTaskFields(readFileSync(file, "utf8"), id, fields));
     return `Added ${id}: ${title}`;
@@ -128,7 +130,9 @@ export async function run(argv, env = process.env) {
     const fields = rest.map(parseField);
     const text = readFileSync(file, "utf8");
     requireTask(text, ref);
-    write(file, setTaskFields(text, ref, fields));
+    const next = setTaskFields(text, ref, fields);
+    enforceFlow(text, next, ref, env.MAPLE_TODAY || undefined);
+    write(file, next);
     return `Updated ${ref}: ${fields.map(([k, v]) => `${k}=${v}`).join(", ")}`;
   }
   if (verb === "done") {

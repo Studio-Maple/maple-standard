@@ -27,7 +27,7 @@ import { projectConfig } from "./guards/project.mjs";
 
 const DEADLINE_MS = 12_000; // below the hook's own timeout (hooks.json), so we answer instead of being killed
 
-const SHELL_GUARDS = ["loop-budget-guard", "hook-bypass", "deny-credential-paths", "credential-store-guard", "secret-shell-guard", "worktree-guard", "prod-migration-guard", "deploy-guard", "aws-log-cost-guard", "write-scope-guard", "link-guard", "bash-guard", "ticket-guard"];
+const SHELL_GUARDS = ["loop-budget-guard", "hook-bypass", "deny-credential-paths", "credential-store-guard", "secret-shell-guard", "worktree-guard", "prod-migration-guard", "deploy-guard", "aws-log-cost-guard", "write-scope-guard", "ledger-guard", "link-guard", "bash-guard", "ticket-guard"];
 
 // MCP servers that run shell commands (Windows-MCP PowerShell, the desktop app's terminal). Without this
 // they bypass every shell guard and the credential rule (D082/D085).
@@ -43,7 +43,7 @@ export function planFor(tool, hasCommand, rawTool = tool) {
   if (rawTool !== tool) return hasCommand ? ["mcp-surface-guard", ...SHELL_GUARDS] : ["mcp-surface-guard"];
   if (tool === "Bash" || tool === "PowerShell") return hasCommand ? SHELL_GUARDS : [];
   if (tool === "Read" || tool === "Grep" || tool === "Glob") return ["loop-budget-guard", "deny-credential-paths"];
-  if (tool === "Write" || tool === "Edit" || tool === "MultiEdit" || tool === "NotebookEdit") return ["loop-budget-guard", "write-scope-guard", "secret-write-guard", "dep-version-guard", "prod-migration-guard", "deploy-guard", "ticket-guard"];
+  if (tool === "Write" || tool === "Edit" || tool === "MultiEdit" || tool === "NotebookEdit") return ["loop-budget-guard", "write-scope-guard", "secret-write-guard", "dep-version-guard", "prod-migration-guard", "deploy-guard", "ledger-guard", "ticket-guard"];
   if (typeof tool === "string" && tool.startsWith("mcp__")) return ["loop-budget-guard", "mcp-surface-guard", "mcp-guard"];
   return [];
 }

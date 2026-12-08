@@ -1,0 +1,62 @@
+---
+type: guide
+title: Ledger flow rule (planned date + waits-on trigger)
+description: every open task carries a planned date and, when it waits, a machine-readable trigger (depends or waits); where the rule is enforced (task.mjs, the PreToolUse ledger guard, the intent-repo pre-commit hook) and what it cannot catch.
+tags: [ledger, tasks, hooks, enforcement]
+timestamp: 2026-12-09
+audience: agents and the owner writing or backfilling tasks.md
+authoritative_for: [the ledger flow rule syntax, the validator, its three enforcement points]
+code: [plugin/scripts/docs/check-ledger.mjs, plugin/scripts/docs/task.mjs, plugin/scripts/docs/install-ledger-hook.mjs, plugin/hooks/guards/ledger-guard.mjs, plugin/scripts/docs/check-ledger.test.mjs]
+---
+# Ledger flow rule
+
+Owner rule ([[decisions]] D080, #T944): no unscheduled tasks, and no task that waits silently. Enforced at write time.
+
+## Rule
+
+Every open task (not `done`/`cancelled`, box unchecked) has `planned: YYYY-MM-DD`; an estimate is fine. A task that
+waits (`status: blocked`) says what it waits on, machine-readably:
+
+| field | meaning | trigger |
+|---|---|---|
+| `depends: #T921` (or `#T921, #T922`) | waits on tasks | those tasks close |
+| `waits: owner — <what>` | waits on the owner | owner acts |
+| `waits: session <name> — <what>` | waits on a session | that session answers |
+| `waits: event <YYYY-MM-DD or description> — <what>` | waits on an event | the date / the event |
+
+`blocks:` stays the human description and no longer satisfies the rule alone. An `open` task with a future `planned`
+is queued (the date is the trigger). An `open` task with a past `planned` and no `depends`/`waits` is **overdue**: the
+validator warns, never refuses. `done`/`cancelled` need nothing.
+
+Also settable through `task.mjs`: `due`, `parent`, `phases`, `phase` (and `planned`, `depends`, `waits`).
+
+## Use
+
+```
+node plugin/scripts/docs/task.mjs add "Title" --planned 2026-12-10     # or planned=2026-12-10
+node plugin/scripts/docs/task.mjs set 42 status=blocked depends=#T41
+node plugin/scripts/docs/task.mjs set 42 status=blocked waits="owner — approve the cost"
+node plugin/scripts/docs/check-ledger.mjs docs/tasks.md [--warn] [--json]   # `#T### — what is missing`
+```
+
+## Enforcement points
+
+1. **`task.mjs`**: `add` without a planned date is refused before an ID is allocated; `set` is refused when the task gains
+   a violation it did not have (so `status=blocked` needs depends/waits, and removing the only trigger is refused). The
+   error names what to add, with an example.
+2. **PreToolUse `ledger-guard`** (plugin hook, D065): Write/Edit/MultiEdit on the file named by `maple.config.json`
+   `docs.tasks` (or the desk's `intentRepo/tasks.md`) is validated on the RESULTING content and denied when it adds a
+   violation; violations already in the file never block an unrelated edit (backfill period). A shell redirect, `tee`,
+   `sed -i` or `Set-/Add-Content` into the ledger is refused outright (it cannot be validated before it runs); use
+   `task.mjs` or the Edit tool. `maple.config.json` `hooks.ledgerGuard`: `off | warn | deny` (default `deny`).
+3. **Intent-repo pre-commit**: `node plugin/scripts/docs/install-ledger-hook.mjs <repo> [...]` installs a fail-closed
+   hook (absolute `core.hooksPath` in the git common dir, like `prepush/install-hooks.mjs`) with its own copy of the
+   checker. Every staged `tasks.md` at any depth (one folder per app in MapleIntent) is compared with its HEAD version and
+   the commit is refused when it adds a violation. `--check` verifies it; re-run to heal a reset `core.hooksPath`.
+
+## Not covered
+
+- Writes that bypass the plugin (editor outside Claude Code, `node -e`, a script that writes the file) are caught only
+  by the pre-commit hook, and only in repos where it is installed.
+- The `depends` target is not checked for existence (closed tasks are swept from the ledger).
+- The desk's own write-through commits go through git, so the pre-commit hook applies to them.

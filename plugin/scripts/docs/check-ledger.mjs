@@ -1,0 +1,135 @@
+#!/usr/bin/env node
+/**
+ * check-ledger.mjs - the ledger flow rule (D080, #T944): every open task carries `planned: YYYY-MM-DD`, and a task
+ * that waits (status blocked) names a machine-readable trigger: `depends: #T###` or `waits: <owner|session X|event Y> — <what>`.
+ * `blocks:` stays the human description and never satisfies the rule. An `open` task with a past `planned` date
+ * and no depends/waits is OVERDUE: a warning, never a refusal.
+ *
+ * Self-contained on purpose (node builtins only): the pre-commit hook installer copies this one file into the repo's
+ * maple-hooks dir, and task.mjs / the PreToolUse guard import the same functions, so there is one definition of the rule.
+ *
+ *   node check-ledger.mjs <tasks.md> [more tasks.md ...]   exit 1 listing `#T### — what is missing`
+ *     --warn      print only, exit 0 (backfill period)
+ *     --json      machine-readable result
+ *     --today D   override today's date (tests)
+ *   node check-ledger.mjs --staged [--repo <dir>]          pre-commit: every staged tasks.md vs its HEAD version; fails only on NEW violations
+ */
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { basename, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const taskLine = /^- \[([ x])\] \*\*#T(\d+) — (.*?)\.\*\*(.*)$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DEPENDS = /^#T\d+(?:\s*[, ]\s*#T\d+)*$/;
+const WAITS = /^(?:owner|session\s+\S+|event\s+\S.*?)\s+[—–-]\s+\S/;
+const CLOSED = new Set(["done", "cancelled"]);
+
+export const EXAMPLE = "e.g. `planned: 2026-12-10`, and for a waiting task `depends: #T921` or `waits: owner — approve the cost`";
+
+export const todayLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+/** Parse the ledger into tasks: { line, checked, id, title, fields }. */
+export function tasksIn(text) {
+  const lines = text.split(/\r?\n/), tasks = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = taskLine.exec(lines[i]);
+    if (!m) continue;
+    const fields = {};
+    for (let j = i + 1; j < lines.length && !/^- \[[^\]]+\] /.test(lines[j]); j++) {
+      const f = /^(?: {2,}|\t+)([^:\s][^:]*):\s?(.*)$/.exec(lines[j]);
+      if (f) fields[f[1]] = f[2].trim();
+    }
+    tasks.push({ line: i, checked: m[1] === "x", id: `#T${m[2]}`, title: m[3], fields });
+  }
+  return tasks;
+}
+
+export const isClosed = (t) => t.checked || CLOSED.has(t.fields.status || "open");
+
+/** Problems of one task: { errors: string[], warnings: string[] }. */
+export function problemsOf(task, today = todayLocal()) {
+  const errors = [], warnings = [];
+  if (isClosed(task)) return { errors, warnings };
+  const f = task.fields, status = f.status || "open";
+  const planned = f.planned ?? "";
+  if (!planned) errors.push("missing `planned: YYYY-MM-DD` (every open task is scheduled; an estimate is fine)");
+  else if (!DATE.test(planned)) errors.push(`\`planned: ${planned}\` is not a date (use YYYY-MM-DD)`);
+  if (f.depends !== undefined && f.depends !== "" && !DEPENDS.test(f.depends)) errors.push(`\`depends: ${f.depends}\` is malformed (use \`depends: #T921\` or \`depends: #T921, #T922\`)`);
+  if (f.waits !== undefined && f.waits !== "" && !WAITS.test(f.waits)) errors.push(`\`waits: ${f.waits}\` is malformed (use \`waits: owner — <what>\`, \`waits: session <name> — <what>\` or \`waits: event <date or description> — <what>\`)`);
+  const trigger = Boolean(f.depends) || Boolean(f.waits);
+  if (status === "blocked" && !trigger) errors.push("blocked but waits on nothing machine-readable: add `depends: #T###` or `waits: owner — <what>` / `waits: session <name> — <what>` / `waits: event <date or description> — <what>` (`blocks:` alone is only the human description)");
+  if (status === "open" && !trigger && DATE.test(planned) && planned < today) warnings.push(`overdue: planned ${planned} has passed and nobody is on it (start it, replan, or add depends/waits)`);
+  return { errors, warnings };
+}
+
+/** @returns {{ violations: {id:string,problem:string}[], warnings: {id:string,problem:string}[] }} */
+export function checkText(text, today = todayLocal()) {
+  const violations = [], warnings = [];
+  for (const t of tasksIn(text)) {
+    const p = problemsOf(t, today);
+    for (const m of p.errors) violations.push({ id: t.id, problem: m });
+    for (const m of p.warnings) warnings.push({ id: t.id, problem: m });
+  }
+  return { violations, warnings };
+}
+
+const sig = (v) => `${v.id}|${v.problem}`;
+/** Violations in `after` that `before` did not already have (pre-existing ones never block an unrelated edit). */
+export function newViolations(before, after, today = todayLocal()) {
+  const had = new Set(checkText(before ?? "", today).violations.map(sig));
+  return checkText(after, today).violations.filter((v) => !had.has(sig(v)));
+}
+
+export const formatViolations = (list) => list.map((v) => `${v.id} — ${v.problem}`).join("\n");
+
+function git(args, cwd) { return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }); }
+
+/** Pre-commit: compare each staged tasks.md with HEAD. @returns {{ file:string, violations: object[] }[]} */
+export function checkStaged(repo, today = todayLocal()) {
+  const top = git(["rev-parse", "--show-toplevel"], repo).trim();
+  const files = git(["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"], top).split("\0").filter((f) => f && basename(f).toLowerCase() === "tasks.md");
+  const out = [];
+  for (const f of files) {
+    const after = git(["show", `:${f}`], top);
+    let before = "";
+    try { before = git(["show", `HEAD:${f}`], top); } catch { /* new file: everything is new */ }
+    const v = newViolations(before, after, today);
+    if (v.length) out.push({ file: f, violations: v });
+  }
+  return out;
+}
+
+function main(argv) {
+  let warn = false, json = false, staged = false, repo = process.cwd(), today = todayLocal();
+  const files = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--warn") warn = true;
+    else if (a === "--json") json = true;
+    else if (a === "--staged") staged = true;
+    else if (a === "--repo") repo = argv[++i];
+    else if (a === "--today") today = argv[++i];
+    else files.push(a);
+  }
+  if (staged) {
+    const bad = checkStaged(repo, today);
+    if (json) console.log(JSON.stringify({ ok: bad.length === 0, files: bad }, null, 2));
+    else for (const b of bad) console.error(`ledger flow rule (D080): ${b.file} adds violations:\n${formatViolations(b.violations).replace(/^/gm, "  ")}\n  ${EXAMPLE}`);
+    return bad.length && !warn ? 1 : 0;
+  }
+  if (!files.length) { console.error("usage: check-ledger.mjs <tasks.md> [...] [--warn] [--json]  |  --staged [--repo <dir>]"); return 2; }
+  const result = files.map((f) => ({ file: f, ...checkText(readFileSync(resolve(f), "utf8"), today) }));
+  const total = result.reduce((n, r) => n + r.violations.length, 0);
+  if (json) console.log(JSON.stringify({ ok: total === 0, files: result }, null, 2));
+  else {
+    for (const r of result) {
+      for (const v of r.violations) console.log(`${v.id} — ${v.problem}`);
+      for (const w of r.warnings) console.log(`${w.id} — warning: ${w.problem}`);
+    }
+    if (total) console.log(`\n${total} violation(s). ${EXAMPLE}`);
+  }
+  return total && !warn ? 1 : 0;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));
