@@ -5,6 +5,8 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+- **Ledger flow rule (D080, #T944).** Every open task needs `planned: YYYY-MM-DD`; a waiting task needs `depends: #T###` or `waits: owner|session <name>|event <x> — <what>`. Enforced by `task.mjs` (add/set refuse), `check-ledger.mjs` (validator, `--warn`, `--json`, `--staged`), the PreToolUse `ledger-guard` (edits and shell writes to `docs.tasks`), and `install-ledger-hook.mjs` (intent-repo pre-commit). Doc: `docs/ledger-flow.md`. Tests: `check-ledger.test.mjs`; new `test:plugin-docs` suite.
+
 ## [0.27.0] - 2026-12-08
 
 Plugin v0.27.0: Telegram bridge kit (D095, owner-approved 2026-12-08).
