@@ -4,7 +4,7 @@
 // in-process, and the first deny wins. No guard spawns a child process unless its own trigger matched
 // (git is only asked about for `git worktree add` / `git push` / an active loop cycle).
 //
-//   Bash | PowerShell   loop-budget, hook-bypass, credentials, credential store (D085), secret printing, worktree placement, prod-migration approval, deploy gate, shell guards
+//   Bash | PowerShell   loop-budget, hook-bypass, credentials, credential store (D085), secret printing, worktree placement, prod-migration approval, deploy gate, AWS log-read cost (ask), shell guards
 //                       (linked node_modules installs/deletes, cwd / push / clean / dependency-install freshness)
 //   Read | Grep | Glob  loop-budget, credential paths
 //   Write | Edit | MultiEdit | NotebookEdit   loop-budget, write scope (stay inside the project repo), secrets in written text, dependency versions (D064), prod-migration approval, deploy-gate state / ask files
@@ -25,7 +25,7 @@ import { projectConfig } from "./guards/project.mjs";
 
 const DEADLINE_MS = 12_000; // below the hook's own timeout (hooks.json), so we answer instead of being killed
 
-const SHELL_GUARDS = ["loop-budget-guard", "hook-bypass", "deny-credential-paths", "credential-store-guard", "secret-shell-guard", "worktree-guard", "prod-migration-guard", "deploy-guard", "write-scope-guard", "link-guard", "bash-guard"];
+const SHELL_GUARDS = ["loop-budget-guard", "hook-bypass", "deny-credential-paths", "credential-store-guard", "secret-shell-guard", "worktree-guard", "prod-migration-guard", "deploy-guard", "aws-log-cost-guard", "write-scope-guard", "link-guard", "bash-guard"];
 
 // MCP servers that run shell commands (Windows-MCP PowerShell, the desktop app's terminal). Without this
 // they bypass every shell guard and the credential rule (D082/D085).

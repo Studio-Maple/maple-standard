@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D093 | 2026-12-08 | AWS log-read cost guard
+A PreToolUse guard (aws-log-cost-guard) asks the owner before billed AWS log reads (Insights/filter scans, CloudTrail log reads, lookup-events, Athena over CloudTrail), always on in every project. KMS-encrypted CloudTrail logs make each read a paid data event.
+
 ## D092 | 2026-12-07 | Chapter-end: context-size trigger, PreCompact checkpoint, /session-end chapter mode
 Owner-approved 2026-12-07. A hook injects 'run /session-end now (chapter)' once per crossing of 370K context tokens (measured from the transcript's last assistant usage); a PreCompact hook always writes a deterministic checkpoint to .maple/checkpoints/<session>.md, failing open; /session-end chapter appends a log entry plus resume note and closes nothing. See [[chapter-end]].
 

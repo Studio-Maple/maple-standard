@@ -121,6 +121,10 @@ Rule: a secret flows store → child process env (or a temp file) → the comman
 - **Skill rewrite**: credential-manager's Patterns A/B become "call `maple-secret run`"; the in-shell retrieval patterns are removed from the skill.
 - **Honest limits**: a deliberately adversarial agent could still transform the value in the child (e.g. reverse it) before printing; the redactor covers the common encodings, not arbitrary transforms. The design stops accidental leakage and casual exfiltration, and denies every direct store path; it is not a sandbox. Screenshot/Snapshot MCP tools cannot be filtered and never show stored values unless a window displays them.
 
+### 6. Cost: billed AWS log reads (D093)
+
+Guard `aws-log-cost-guard` (all shell tools incl. MCP and PowerShell, always on, no config key): an `ask` (the owner approval prompt, never a deny and never a tag an agent can type) for `aws logs start-query`, `aws logs filter-log-events`, `aws logs get-log-events` / `tail` on a log group whose name contains `cloudtrail`, `aws cloudtrail lookup-events`, and `aws athena start-query-execution` mentioning `cloudtrail`. Why: reads of a KMS-encrypted CloudTrail log turn every decrypt into a billed data event (a consuming project hit millions of events, a three-figure bill). Parsing uses the shared shell tokenizer, so global flags in any order, `--flag=value`, quotes, `bash -c`, `&&` / `;` / pipes and PowerShell forms are seen, while `echo` / `grep` / `git commit -m` text that merely mentions the commands is not. Fail-open on parser errors. Not covered: a log group held in a variable or a `--cli-input-json` file, and AWS calls made through an SDK or script file. Tests: `plugin/scripts/hooks/aws-log-cost-guard.test.mjs`.
+
 ## Rollout
 
 ### One config block
