@@ -26,7 +26,7 @@ check("open task without planned fails; bad date fails", ids(r) === "#T2,#T3", J
 check("done, cancelled and checked tasks need nothing", checkText(ledger(L(1, { status: "done" }), L(2, { status: "cancelled" }), L(3, {}, "x")), TODAY).violations.length === 0);
 r = checkText(ledger(L(1, { planned: "2026-12-10", status: "blocked" }), L(2, { planned: "2026-12-10", status: "blocked", blocks: "waiting for stuff" })), TODAY);
 check("blocked without depends/waits fails; blocks: alone does not satisfy", ids(r) === "#T1,#T2");
-const ok = [{ depends: "#T5" }, { depends: "#T5, #T6" }, { waits: "owner — approve the cost" }, { waits: "session pm-vehagita — review" }, { waits: "event 2026-12-20 — vendor reply" }, { waits: "event desk restart — needs it" }];
+const ok = [{ depends: "#T5" }, { depends: "#T5, #T6" }, { waits: "owner — approve the cost" }, { waits: "session pm-app — review" }, { waits: "event 2026-12-20 — vendor reply" }, { waits: "event desk restart — needs it" }];
 check("every trigger form satisfies a blocked task", ok.every((f) => checkText(ledger(L(1, { planned: "2026-12-10", status: "blocked", ...f })), TODAY).violations.length === 0));
 const bad = [{ depends: "T5" }, { depends: "soon" }, { waits: "owner" }, { waits: "someone — x" }, { waits: "session — x" }, { waits: "event — x" }];
 check("malformed depends/waits fail", bad.every((f) => checkText(ledger(L(1, { planned: "2026-12-10", ...f })), TODAY).violations.length === 1));
