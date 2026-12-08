@@ -5,6 +5,10 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-08
+
+Plugin v0.25.0: ships D093 (AWS log-read cost guard) and the chapter-end default at 380K.
+
 - **AWS log-read cost guard (D093).** `plugin/hooks/guards/aws-log-cost-guard.mjs` in the PreToolUse dispatcher (Bash, PowerShell, MCP shells; always on, fail-open) asks for owner approval before `aws logs start-query` / `filter-log-events`, `aws logs get-log-events` / `tail` on a `cloudtrail` log group, `aws cloudtrail lookup-events` and `aws athena start-query-execution` mentioning `cloudtrail`: KMS-encrypted CloudTrail log reads are billed per event (a consuming project incurred millions of billed events). Tests: `aws-log-cost-guard.test.mjs`. Doc: `docs/security-guardrails.md` section 6.
 - **Chapter-end default threshold 370K -> 380K (D092, owner set).**
 
