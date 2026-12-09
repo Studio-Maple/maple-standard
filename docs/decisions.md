@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D104 | 2026-12-09 | MapleWork UI changes are the PM's call
+Owner call 2026-12-10: MapleWork board UI/UX changes need no owner approval; the MapleWork PM decides and ships, the owner tweaks afterwards (the board is an artifact, cheap to change). Scope: MapleWork's own UI only. Still owner gates: other apps' UI and features, costs, secrets, production, destructive data ops, and non-UI policy (for example reversing a guard decision). Affects: D103, MapleWork #T980 and UI-only owner-queue items.
+
 ## D103 | 2026-12-09 | Board shape: projects and goals for the human, task detail for agents
 Owner call 2026-12-09. Projects and goals are abstract and clear for a human: what and why, no implementation. Sub-tasks may be more specific but their title stays simple and human-readable; agent detail (scope, files, done-proof) lives in the task description. The human manages at project/goal level; agents are held to the scoped task each time. Affects: MapleWork board model, task.mjs/check-ledger, D100.
 
