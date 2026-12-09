@@ -15,6 +15,18 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T21 — Tickets in block mode across apps (D099).** All work runs through the board: switch session tickets from warn to block in every app's maple.config.json once the desks route every app (v0.32.0) and the desk-down path fails open with a clear message. Roll out one app at a time, starting with MapleWork.
+  planned: 2026-12-14
+  by: StudioMaple CEO
+
+- [ ] **#T20 — Reusable per-app driver CLI for board verification (D099 priority 2).** One tested CLI per app (Playwright/CDP) that opens a named feature in the running app, snapshots it and saves proof.png; board verification and missions attach that proof instead of ad-hoc browser automation. Feature names come from a docs/feature-map.md grown as features are touched, not written up front. Plugin ships the generic driver + skill; each app adds its feature entries.
+  planned: 2026-12-10
+  by: StudioMaple CEO
+
+- [ ] **#T19 — Correction-to-lint loop (D099 priority 1).** When an agent repeats a mistake or a reviewer repeats a correction, it becomes a lint/gate rule whose message tells the agent the fix, then old examples are cleaned up so agents stop copying them. Build the capture path (/session-end + reviews flag repeat corrections), a rule template in the plugin, and a cleanup sweep. Move prose-only CLAUDE.md rules into checks where possible.
+  planned: 2026-12-11
+  by: StudioMaple CEO
+
 - [ ] **#T18 — Gate flakes in jev/attest tests: 3 first-run failures in one night.** On 2026-12-09, first ci:gate runs failed: gate/attest.test.mjs couldn't reach the OfficeCI coordinator, jev-validate-subagent.test.mjs hung for about 12 minutes, and 7 of 18 jev unit test files failed. Each passed on rerun. Find the cause (load, network, shared state). A gate that needs a rerun trains agents to rerun past real failures.
   planned: 2026-12-10
 

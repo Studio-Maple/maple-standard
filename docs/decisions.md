@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D099 | 2026-12-09 | Board-run work: lint-from-corrections, app driver, enforced tickets
+Owner 2026-12-09 (from the Lauren Tan SpaceXSI talk): priority 1 is turning every repeated agent correction into a lint rule whose message says the fix, plus cleanup of old examples; priority 2 is a reusable per-app driver CLI that produces proof (snapshot, screenshot) for board verification, with a feature map grown along the way. All work runs through the board with tickets in block mode.
+
 ## D098 | 2026-12-09 | Every open ledger task names its owner session
 Owner rule, 2026-12-09. Every open task (not done/cancelled) carries by: <session name>, its responsible owner session; never a person or placeholder (by: owner, by: me are refused). Enforced like D096, added violations only: check-ledger.mjs, ledger-guard, intent-repo pre-commit. task.mjs add takes --by, else defaults to the PM session (desk.json pmSession, then maplework.pmSession, else refuses). Doc: [[ledger-flow]].
 
