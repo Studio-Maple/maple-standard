@@ -264,7 +264,7 @@ export function validateConfig(config) {
     if (!isPlainObject(config.docs)) {
       errors.push("docs: must be an object");
     } else {
-      const docsPathKeys = ["root", "index", "decisions", "tasks", "gaps", "log", "docsIndexJson", "changelog"];
+      const docsPathKeys = ["root", "index", "decisions", "tasks", "gaps", "goals", "log", "docsIndexJson", "changelog", "intentRepo", "intentFolder"];
       // MJ-1: docs.ephemeralPaths was documented (plugin/README.md,
       // plugin/commands/sync-docs.md) but absent here — the docs block is
       // additionalProperties:false, so a project that set it exactly as

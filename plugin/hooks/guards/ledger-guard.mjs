@@ -1,5 +1,5 @@
-// Ledger flow rule guard (D096, #T944): the project's tasks ledger (maple.config.json docs.tasks, plus the desk's
-// intentRepo[/intentFolder]/tasks.md) may not gain a violation of the flow rule through a direct edit. Write / Edit / MultiEdit:
+// Ledger flow rule guard (D096, #T944): the project's tasks ledger (maple.config.json docs.tasks, plus the
+// intent repo's [intentFolder/]tasks.md from desk.json or docs.intentRepo) may not gain a violation of the flow rule through a direct edit. Write / Edit / MultiEdit:
 // the RESULTING content is validated and the call is denied when it adds a violation the file did not already have
 // (pre-existing ones never block an unrelated edit, so the backfill period works). Bash / PowerShell: a redirect,
 // tee, `sed -i` or Set-/Add-Content that writes the ledger cannot be validated before it runs, so it is refused and
@@ -9,7 +9,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import process from "node:process";
 import { EXAMPLE, formatViolations, newViolations } from "../../scripts/docs/check-ledger.mjs";
-import { intentLedgerFile } from "../../scripts/docs/lib/intent.mjs";
+import { intentLedgerPath } from "../../scripts/docs/lib/intent.mjs";
 import { isAbsPath, normPath } from "./shell.mjs";
 import { realish } from "./write-scope-guard.mjs";
 
@@ -22,7 +22,7 @@ function ledgerFiles(ctx) {
   const conf = ctx.config();
   if (!conf?.root) return [];
   const out = [resolve(conf.root, conf.cfg?.docs?.tasks || "docs/tasks.md")];
-  const intent = intentLedgerFile(conf.root);
+  const intent = intentLedgerPath(conf.root, "tasks");
   if (intent) out.push(intent);
   return out.map((f) => key(realish(f)));
 }

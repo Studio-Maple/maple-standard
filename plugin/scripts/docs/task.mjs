@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { resolveDocsConfig } from "./lib/config.mjs";
 import { allocateAndInsert } from "./next-task-id.mjs";
 import { setTaskFields } from "../agent-wt/task-fields.mjs";
-import { intentLedgerFile } from "./lib/intent.mjs";
+import { intentLedgerPath } from "./lib/intent.mjs";
 import { EXAMPLE, problemsOf, tasksIn } from "./check-ledger.mjs";
 
 const STATUSES = new Set(["open", "in progress", "blocked", "review", "done", "failed", "cancelled"]);
@@ -54,8 +54,6 @@ function rootFromApp(slug, env) {
   if (!desk.stateDir) fail(`local app "${slug}" has no stateDir`);
   return dirname(dirname(resolve(desk.stateDir)));
 }
-// null (no desk config / no intentRepo) falls back to maple.config.json
-const intentTasksFile = (root) => intentLedgerFile(root, "tasks.md");
 function parseField(value) {
   const i = value.indexOf("=");
   if (i <= 0) fail(`invalid field: ${value}`);
@@ -105,9 +103,9 @@ export async function run(argv, env = process.env) {
   const parsed = parse(argv);
   if (parsed.help) return USAGE;
   const root = parsed.app ? rootFromApp(parsed.app, env) : parsed.root ? resolve(parsed.root) : rootFromGit();
-  // The desk syncs <intentRepo>[/<intentFolder>]/tasks.md; prefer it over maple.config.json so a
-  // stale checkout of the app cannot point at an old in-repo ledger.
-  const file = intentTasksFile(root) ?? resolveDocsConfig(root, env).tasks;
+  // resolveDocsConfig prefers the intent ledger (desk.json, then docs.intentRepo) over the in-repo docs.tasks path,
+  // so a stale checkout of the app cannot point at an old in-repo ledger. --app resolves its root the same way.
+  const file = resolveDocsConfig(root, env).tasks;
   const [verb = "list", ...rest] = parsed.args;
   if (verb === "list") {
     if (rest.length && (rest.length !== 2 || rest[0] !== "--status")) fail("usage: list [--status <status>]");

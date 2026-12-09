@@ -246,6 +246,9 @@ config-driven version of those checks:
 | `docs.tasks` | `"docs/tasks.md"` | the task ledger |
 | `docs.gaps` | `"docs/gaps.md"` | owner-flagged gaps |
 | `docs.log` | `"docs/log.md"` | session history |
+| `docs.goals` | `"docs/goals.md"` | goals ledger (resolved with the intent repo; no other default consumer) |
+| `docs.intentRepo` | unset | shared intent repo holding the ledgers (absolute, or relative to the project root). When set (or when `.maplelens/desk.json` names `intentRepo`, which wins), tasks/decisions/gaps/goals/log resolve to `<intentRepo>/<intentFolder>/<file>`, `<file>` being the basename of the configured `docs.<key>` or its default. Unset: the paths above |
+| `docs.intentFolder` | unset | per-app folder inside `docs.intentRepo`; omit when the ledgers sit at its top level |
 | `docs.docsIndexJson` | `"docs/.docs-index.json"` | machine-readable doc -> code anchor map, checked by the drift gate |
 | `docs.changelog` | `"CHANGELOG.md"` | plugin extension (nested under the canonical `docs` block) — used by `/sync-docs` |
 | `docs.ephemeralPaths` | `[]` | plugin extension — doc-relative paths not owned by code — skipped by `/sync-docs` ownership resolution |

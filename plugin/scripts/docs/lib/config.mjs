@@ -15,6 +15,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { intentLedgerPath } from "./intent.mjs";
 
 export function loadMapleConfig(root) {
   try {
@@ -23,6 +24,8 @@ export function loadMapleConfig(root) {
     return {};
   }
 }
+
+const INTENT_KEYS = new Set(["tasks", "decisions", "log", "gaps"]);
 
 export const DOCS_DEFAULTS = {
   root: "docs",
@@ -45,7 +48,11 @@ export const DOCS_DEFAULTS = {
  */
 export function resolveDocsConfig(root, env = process.env) {
   const cfg = loadMapleConfig(root)?.docs ?? {};
-  const pick = (key, envKey) => resolve(root, (envKey && env[envKey]) || cfg[key] || DOCS_DEFAULTS[key]);
+  // Intent repo first (desk.json, then docs.intentRepo): the ledgers then live in <intentRepo>[/<intentFolder>]/.
+  // A test-only env override still wins; no intent config leaves the docs.* paths and defaults untouched.
+  const pick = (key, envKey) => (envKey && env[envKey] ? resolve(root, env[envKey]) : null)
+    ?? (INTENT_KEYS.has(key) ? intentLedgerPath(root, key) : null)
+    ?? resolve(root, cfg[key] || DOCS_DEFAULTS[key]);
 
   // docsIndexJson's default is DERIVED from the effective docs.root instead
   // of the flat "docs/.docs-index.json" DOCS_DEFAULTS entry above — a
@@ -63,6 +70,7 @@ export function resolveDocsConfig(root, env = process.env) {
     decisions: pick("decisions", "NEXT_TASK_ID_DECISIONS_FILE"),
     log: pick("log", "NEXT_TASK_ID_LOG_FILE"),
     gaps: pick("gaps"),
+    goals: intentLedgerPath(root, "goals") ?? resolve(root, cfg.goals || "docs/goals.md"),
     docsIndexJson: resolve(root, cfg.docsIndexJson || docsIndexJsonDefault),
     changelog: pick("changelog"),
     // MJ-1: doc-relative path prefixes (under docs.root) exempt from the

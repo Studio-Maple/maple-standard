@@ -5,6 +5,14 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.28.3] - 2026-12-09
+
+Plugin v0.28.3: one intent-ledger resolution order for every ledger consumer, including apps that run no desk.
+
+- **Resolution order.** (1) `.maplelens/desk.json` `intentRepo` + optional `intentFolder` (unchanged); (2) else `maple.config.json` `docs.intentRepo` (absolute, or relative to the project root) + optional `docs.intentFolder`, with each ledger file named by the basename of its configured `docs.<key>` path or the default (`tasks.md`, `decisions.md`, `gaps.md`, `goals.md`, `log.md`); (3) else the `docs.*` paths and defaults, unchanged. Resolved once in `plugin/scripts/docs/lib/intent.mjs` (`resolveIntent`, `intentLedgerPath`) and applied inside `resolveDocsConfig`, so `task.mjs` (including `--app`, which resolves its root from the MapleLens desks registry), both `next-task-id.mjs` entry points (the D###/#T/S allocator), `ledger-guard`, the drift gate, doc-search and the other `resolveDocsConfig` callers all follow it. The test-only `NEXT_TASK_ID_*_FILE` overrides still win.
+- **Config.** `docs.intentRepo`, `docs.intentFolder` and `docs.goals` are accepted by the schema and `validate-config.mjs`.
+- **Not changed.** `write-scope-guard` still allows only a desk-declared intent repo for direct Write/Edit; the CLIs write from their own process, so they need no change. Session tickets and `check-ledger.mjs` read no ledger paths.
+
 ## [0.28.2] - 2026-12-09
 
 Plugin v0.28.2: `intentFolder` in the desk config, and strict arguments for `check-ledger.mjs` / `task.mjs` (#T17).

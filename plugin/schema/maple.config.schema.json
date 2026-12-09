@@ -80,6 +80,9 @@
         "tasks": { "type": "string", "minLength": 1, "format": "path" },
         "gaps": { "type": "string", "minLength": 1, "format": "path" },
         "log": { "type": "string", "minLength": 1, "format": "path" },
+        "goals": { "type": "string", "minLength": 1, "format": "path" },
+        "intentRepo": { "type": "string", "minLength": 1, "format": "path", "description": "plugin extension - the shared intent repo holding the ledgers (absolute, or relative to the project root). .maplelens/desk.json intentRepo wins over it. Ledger files resolve to <intentRepo>/<intentFolder>/<basename of docs.tasks etc., or the default name>." },
+        "intentFolder": { "type": "string", "minLength": 1, "format": "path", "description": "plugin extension - the per-app folder inside docs.intentRepo. Omit when the ledgers sit at the repo's top level." },
         "docsIndexJson": { "type": "string", "minLength": 1, "format": "path" },
         "changelog": { "type": "string", "minLength": 1, "format": "path" },
         "ephemeralPaths": {
