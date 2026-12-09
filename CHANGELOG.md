@@ -5,6 +5,13 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-09
+
+Plugin v0.35.0: drive proof survives worktrees; cwd-guard message fix.
+
+- **Proof in the main checkout.** `drive` writes `.maple/proof/...` under the main checkout (parent of `git rev-parse --git-common-dir`), not the worktree it runs in, so reaping the worktree no longer loses it. `sha` stays the worktree's HEAD; artifact paths are relative to the main checkout; `.maple/proof/` is gitignored there. `--out <dir>` overrides the base. Test: worktree case in `drive.integration.test.mjs`. Doc: `docs/drive.md`.
+- **cwd-guard message.** The block message now suggests `--dir`/`--prefix`/`--cwd` instead of a `cd` fix, because Claude Code strips a `cd` equal to the cwd, so cd-form fixes kept failing (`bash-guard.mjs`, already on main).
+
 ## [0.34.0] - 2026-12-09
 
 Plugin v0.34.0: reusable per-app driver (D099, #T20).

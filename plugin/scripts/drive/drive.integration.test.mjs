@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { drive } from "./drive.mjs";
@@ -73,6 +74,35 @@ try {
   assert.equal(bad.result.verdict, "fail");
   assert.match(bad.result.summary, /FAIL/);
   assert.ok(existsSync(join(root, bad.result.artifacts[0].path)), "proof is saved even on failure");
+
+  // Worktree case: proof goes to the MAIN checkout, sha is the worktree's HEAD, paths relative to main.
+  const main = mkdtempSync(join(tmpdir(), "drive-main-"));
+  const git = (cwd, ...a) => {
+    const g = spawnSync("git", a, { cwd, encoding: "utf8" });
+    assert.equal(g.status, 0, g.stderr);
+    return g.stdout.trim();
+  };
+  git(main, "init", "-q");
+  git(main, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init");
+  mkdirSync(join(main, "docs"));
+  writeFileSync(join(main, "docs", "feature-map.md"), readFileSync(join(root, "docs", "feature-map.md")));
+  git(main, "add", "-A");
+  git(main, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "map");
+  const wt = join(main, ".worktrees", "w1");
+  git(main, "worktree", "add", "-q", "-b", "agent/w1", wt);
+  git(wt, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "wt-only");
+  symlinkSync(join(REPO, "node_modules"), join(wt, "node_modules"), "junction");
+  const w = await drive(["fails", "--root", wt, "--url", url, "--ref", "T20"], opts);
+  assert.equal(w.result.sha, git(wt, "rev-parse", "HEAD"), "sha is the worktree HEAD");
+  assert.notEqual(w.result.sha, git(main, "rev-parse", "HEAD"));
+  assert.match(w.result.artifacts[0].path, /^\.maple\/proof\//);
+  assert.ok(existsSync(join(main, w.result.artifacts[0].path)), "proof is in the main checkout");
+  assert.ok(!existsSync(join(wt, ".maple")), "nothing under the worktree");
+  assert.match(readFileSync(join(main, ".gitignore"), "utf8"), /\.maple\/proof\//);
+  // --out override
+  const o = await drive(["fails", "--root", wt, "--url", url, "--ref", "T20", "--out", join(root, "elsewhere")], opts);
+  assert.ok(o.result.artifacts[0].path.includes("elsewhere"));
+  assert.ok(existsSync(o.result.artifacts[0].path) || existsSync(join(root, "elsewhere")));
 } finally {
   server.close();
 }

@@ -14,7 +14,7 @@ D099 priority 2 (#T20): one shared driver replaces ad-hoc browser automation. Ag
 
 ## CLI
 
-`node plugin/scripts/drive/drive.mjs <feature> [--root <dir>] [--url <base>] [--cdp <endpoint>] [--ref <#T..|release>] [--env dev|prod] [--app <name>] [--snapshot] [--screenshot <copy-path>] [--headed] [--list]`
+`node plugin/scripts/drive/drive.mjs <feature> [--root <dir>] [--url <base>] [--cdp <endpoint>] [--ref <#T..|release>] [--env dev|prod] [--app <name>] [--out <dir>] [--snapshot] [--screenshot <copy-path>] [--headed] [--list]`
 
 - **Never starts a server.** It checks the app answers first and fails with "not reachable" otherwise.
 - Base URL: `--url`, else `maple.config.json` `drive.url`, else `http://localhost:3000`.
@@ -25,7 +25,7 @@ D099 priority 2 (#T20): one shared driver replaces ad-hoc browser automation. Ag
 
 ## Proof (board contract)
 
-Written to `.maple/proof/<app>/<ref>/<capturedAt>/` (`#` dropped from the ref, timestamp filesystem-safe; all paths in the JSON are repo-relative). `drive` appends `.maple/proof/` to the app's `.gitignore` when not already ignored. Files: `proof.json`, `proof.png`, `snapshot.yml` (ARIA), `steps.log`. Stdout prints the same JSON; exit 0 pass, 1 fail, 2 usage. Proof is saved on failure too.
+Written to `.maple/proof/<app>/<ref>/<capturedAt>/` of the **main checkout** (the parent of `git rev-parse --git-common-dir`), so a worktree's proof survives the worktree being reaped; `sha` stays the worktree's own HEAD, and artifact paths are relative to the main checkout. `--out <dir>` replaces `.maple/proof` as the base (relative to `--root`; paths outside the main checkout are absolute; no gitignore edit). (`#` dropped from the ref, timestamp filesystem-safe; all paths in the JSON are repo-relative). `drive` appends `.maple/proof/` to the app's `.gitignore` when not already ignored. Files: `proof.json`, `proof.png`, `snapshot.yml` (ARIA), `steps.log`. Stdout prints the same JSON; exit 0 pass, 1 fail, 2 usage. Proof is saved on failure too.
 
 `proof.json`: `{ app, ref, feature, sha, env, url, capturedAt, driver: "drive@<version>", verdict: "pass"|"fail", summary, steps:[{label, ok, note?}], artifacts:[{kind: png|snapshot|log, path, sha256, bytes}], title, durationMs, proof, error? }`. `sha` is the git HEAD of `--root`; the board treats proof as stale once HEAD moves. `summary` is one line a board reader understands: the entry's `check:` prose on pass, the failing step on fail. `--snapshot` also inlines the snapshot on stdout.
 

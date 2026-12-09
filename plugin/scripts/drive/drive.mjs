@@ -2,7 +2,7 @@
 /**
  * drive.mjs - reusable per-app driver (D099, #T20).
  *   drive <feature> [--root <dir>] [--url <base>] [--cdp <endpoint>] [--ref <#T..|release>] [--env dev|prod]
- *                   [--app <name>] [--snapshot] [--screenshot <copy-path>] [--headed] [--list]
+ *                   [--app <name>] [--out <dir>] [--snapshot] [--screenshot <copy-path>] [--headed] [--list]
  * Opens the RUNNING app (never starts a server), runs the feature's steps from docs/feature-map.md and
  * writes the board proof to .maple/proof/<app>/<ref>/<capturedAt>/ (proof.json, proof.png, snapshot.yml,
  * steps.log). Prints proof.json on stdout, exits 1 on fail. No secrets: fill values never reach any output.
@@ -11,7 +11,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   expandEnv, fsStamp, loadPlaywright, MAP_PATH, readDriveConfig, readFeatureMap, resolveBaseUrl, resolveTarget,
@@ -32,7 +32,7 @@ function driverId() {
 
 function parseArgs(argv) {
   const o = { _: [], flags: {} };
-  const withValue = new Set(["root", "url", "cdp", "screenshot", "ref", "env", "app"]);
+  const withValue = new Set(["root", "url", "cdp", "screenshot", "ref", "env", "app", "out"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith("--")) {
@@ -48,6 +48,14 @@ function gitSha(root) {
   return r.status === 0 ? r.stdout.trim() : "unknown";
 }
 
+/** Main checkout of the repo at root (parent of the common .git dir); root itself when not a git checkout. */
+export function mainCheckout(root) {
+  const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: root, encoding: "utf8" });
+  if (r.status !== 0) return root;
+  const common = resolve(r.stdout.trim());
+  return basename(common) === ".git" ? dirname(common) : root;
+}
+
 /** Keep .maple/proof/ out of git: append to the root .gitignore unless already covered. */
 function ensureIgnored(root) {
   const gi = join(root, ".gitignore");
@@ -56,11 +64,17 @@ function ensureIgnored(root) {
   appendFileSync(gi, `${cur && !cur.endsWith("\n") ? "\n" : ""}${PROOF_IGNORE}\n`);
 }
 
+/** Repo-relative (to the main checkout) path; absolute when outside it (--out elsewhere). */
+function relPath(root, file) {
+  const r = relative(root, file).split("\\").join("/");
+  return r.startsWith("..") || isAbsolute(r) ? file.split("\\").join("/") : r;
+}
+
 function artifact(root, kind, file) {
   const buf = readFileSync(file);
   return {
     kind,
-    path: relative(root, file).split("\\").join("/"),
+    path: relPath(root, file),
     sha256: createHash("sha256").update(buf).digest("hex"),
     bytes: statSync(file).size,
   };
@@ -105,7 +119,10 @@ export async function drive(argv, { env = process.env, cwd = process.cwd() } = {
   const pw = loadPlaywright(root);
   if (!pw) return bad(`playwright is not installed in ${root}: add it as a devDependency (pnpm add -D playwright; npx playwright install chromium)`);
 
-  const dir = join(root, ".maple", "proof", safeRef(app), safeRef(result.ref), fsStamp(result.capturedAt));
+  // Proof lives in the MAIN checkout so it survives the worktree being reaped; sha stays the worktree's HEAD.
+  const proofRoot = mainCheckout(root);
+  const proofBase = flags.out ? resolve(root, flags.out) : join(proofRoot, ".maple", "proof");
+  const dir = join(proofBase, safeRef(app), safeRef(result.ref), fsStamp(result.capturedAt));
   const t0 = Date.now();
   const secrets = []; // every filled value: scrubbed from all output
   const maskSel = [...f.mask];
@@ -206,9 +223,9 @@ export async function drive(argv, { env = process.env, cwd = process.cwd() } = {
     }
     writeFileSync(join(dir, "steps.log"), scrub(logLines.join("\n"), secrets) + "\n");
     result.artifacts = [
-      artifact(root, "png", join(dir, "proof.png")),
-      artifact(root, "snapshot", join(dir, "snapshot.yml")),
-      artifact(root, "log", join(dir, "steps.log")),
+      artifact(proofRoot, "png", join(dir, "proof.png")),
+      artifact(proofRoot, "snapshot", join(dir, "snapshot.yml")),
+      artifact(proofRoot, "log", join(dir, "steps.log")),
     ];
     result.verdict = ok ? "pass" : "fail";
     const failed = result.steps.find((s) => !s.ok);
@@ -217,8 +234,8 @@ export async function drive(argv, { env = process.env, cwd = process.cwd() } = {
       ok ? `${feature} PASS on ${result.env} @ ${result.sha.slice(0, 7)}: ${what}` : `${feature} FAIL: step "${failed?.label}" - ${failed?.note ?? ""}`,
       secrets,
     );
-    ensureIgnored(root);
-    result.proof = relative(root, join(dir, "proof.json")).split("\\").join("/");
+    if (!flags.out) ensureIgnored(proofRoot);
+    result.proof = relPath(proofRoot, join(dir, "proof.json"));
     result.durationMs = Date.now() - t0;
     writeFileSync(join(dir, "proof.json"), JSON.stringify(result, null, 2) + "\n");
   } catch (e) {
