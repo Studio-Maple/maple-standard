@@ -98,6 +98,27 @@ function enforceFlow(beforeText, afterText, ref, today) {
   if (added.length) fail(`refused (ledger flow rule D096, owner-session rule D098) for ${ref}:\n  - ${added.join("\n  - ")}\n  ${EXAMPLE}`);
 }
 function write(file, text) { writeFileSync(file, text, "utf8"); }
+/**
+ * Make sure the `## Inbox` heading exists. A ledger without one gets it right before the first `##` section (so after the
+ * `# Title` and any intro text); with no `##` at all, right after the title; with no title, at the very top. Front matter
+ * stays first. Returns the text unchanged when the heading exists.
+ */
+export function ensureInbox(text) {
+  if (/^## Inbox\s*$/m.test(text)) return text;
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const front = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(text)?.[0] ?? "";
+  const rest = text.slice(front.length);
+  const heading = `## Inbox${eol}${eol}`;
+  const first = /^## /m.exec(rest);
+  if (first) return front + rest.slice(0, first.index) + heading + rest.slice(first.index);
+  const title = /^# .*(?:\r?\n|$)/m.exec(rest);
+  if (title) {
+    const end = title.index + title[0].length;
+    const head = rest.slice(0, end).replace(/(\r?\n)?$/, eol);
+    return front + head + eol + heading + rest.slice(end).replace(/^(\r?\n)+/, "");
+  }
+  return front + heading + rest;
+}
 
 export async function run(argv, env = process.env) {
   const parsed = parse(argv);
@@ -142,6 +163,7 @@ export async function run(argv, env = process.env) {
     // Refuse BEFORE allocating, so a refused add does not burn an ID.
     const bad = problemsOf({ checked: false, fields: Object.fromEntries(fields) }, env.MAPLE_TODAY || undefined).errors;
     if (bad.length) fail(`refused (ledger flow rule D096, owner-session rule D098): a new task needs a planned date and an owner session (and a trigger if it waits).\n  - ${bad.join("\n  - ")}\n  e.g. add "Title" --planned 2026-12-10 --by "pm-myapp"   (or planned=2026-12-10 by=pm-myapp)`);
+    if (section === "Inbox") { const before = readFileSync(file, "utf8"); const after = ensureInbox(before); if (after !== before) write(file, after); }
     const id = await allocateAndInsert({ kind: "task", section, title, body, paths: { tasks: file }, env, root });
     if (fields.length) write(file, setTaskFields(readFileSync(file, "utf8"), id, fields));
     return `Added ${id}: ${title}`;

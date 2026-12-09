@@ -61,6 +61,16 @@ try {
   check("add with an unknown flag: exit 2, nothing written", r.status === 2 && readFileSync(tasks, "utf8") === ledgerBefore, r.stderr.trim());
   r = run(["--root", repo, "done", "999"], env);
   check("unknown ID fails", r.status !== 0 && /task #T999 not found/.test(r.stderr));
+  // add creates the missing `## Inbox` (before the first `##` section, after the title; top of an empty file)
+  const addTo = (name, initial) => { const p = join(base, name); mkdirSync(join(p, "r"), { recursive: true }); spawnSync("git", ["init"], { cwd: join(p, "r"), encoding: "utf8" }); const f = join(p, "ledger.md"); writeFileSync(join(p, "r", "maple.config.json"), JSON.stringify({ docs: { tasks: f } })); writeFileSync(f, initial, "utf8"); const res = run(["--root", join(p, "r"), "add", "New one", "--planned", "2026-12-20", "--by", "pm-x"], env); return { res, text: readFileSync(f, "utf8") }; };
+  let a = addTo("noinbox", "# Tasks\n\nintro\n\n## Done\n\n- [x] **#T3 — Old.** body\n");
+  check("add without an Inbox heading: creates it after the title, before the first section, and adds there", a.res.status === 0 && /^# Tasks\n\nintro\n\n## Inbox\n\n- \[ \] \*\*#T\d+ — New one\.\*\*[\s\S]*## Done\n/.test(a.text), a.res.stderr.trim() + JSON.stringify(a.text));
+  a = addTo("hasinbox", "# Tasks\n\n## Inbox\n\n- [ ] **#T5 — Seed.** body\n\n## Done\n");
+  check("add with an Inbox: unchanged placement, one Inbox heading", a.res.status === 0 && (a.text.match(/^## Inbox$/gm) ?? []).length === 1 && /## Inbox\n\n- \[ \] \*\*#T\d+ — New one/.test(a.text), a.res.stderr.trim());
+  a = addTo("emptyfile", "");
+  check("add to an empty file: Inbox at the very top, task under it", a.res.status === 0 && /^## Inbox\n\n- \[ \] \*\*#T\d+ — New one\./.test(a.text), a.res.stderr.trim() + JSON.stringify(a.text));
+  a = addTo("notitle", "## Done\n\n- [x] **#T3 — Old.** body\n");
+  check("add to a file with no title: Inbox at the very top", a.res.status === 0 && /^## Inbox\n\n- \[ \] \*\*#T\d+ — New one[\s\S]*## Done/.test(a.text), a.res.stderr.trim());
 } finally { rmSync(base, { recursive: true, force: true }); }
 if (failed) { console.error(`${failed} assertion(s) FAILED`); process.exit(1); }
 console.log("task: all assertions passed.");
