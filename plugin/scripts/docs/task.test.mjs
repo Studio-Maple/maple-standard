@@ -39,6 +39,26 @@ try {
   check("--app resolves project from desks", r.status === 0 && /#T1 \[open\] App task/.test(r.stdout), r.stderr.trim());
   r = run(["--app", "Missing", "list"], { ...env, MAPLE_DESKS_JSON: desks });
   check("unknown app fails", r.status !== 0 && /Known local tenants: DemoApp/.test(r.stderr));
+  // intentFolder: the desk's tasks file is <intentRepo>[/<intentFolder>]/tasks.md
+  const mk = (name, desk) => { const p = join(base, name); mkdirSync(join(p, ".maplelens"), { recursive: true }); writeFileSync(join(p, ".maplelens", "desk.json"), JSON.stringify(desk)); return p; };
+  const mi = join(base, "merged"); mkdirSync(join(mi, "appa"), { recursive: true });
+  writeFileSync(join(mi, "tasks.md"), "## Inbox\n\n- [ ] **#T1 — Top task.** body\n"); writeFileSync(join(mi, "appa", "tasks.md"), "## Inbox\n\n- [ ] **#T2 — Folder task.** body\n");
+  r = run(["--root", mk("p-folder", { intentRepo: mi, intentFolder: "appa" }), "list"], env);
+  check("intentFolder present: list reads <intentRepo>/<folder>/tasks.md", r.status === 0 && /#T2 \[open\] Folder task/.test(r.stdout) && !/Top task/.test(r.stdout), r.stderr.trim());
+  r = run(["--root", mk("p-nofolder", { intentRepo: mi }), "list"], env);
+  check("intentFolder absent: list reads <intentRepo>/tasks.md (unchanged)", r.status === 0 && /#T1 \[open\] Top task/.test(r.stdout) && !/Folder task/.test(r.stdout), r.stderr.trim());
+  r = run(["--root", mk("p-done", { intentRepo: mi, intentFolder: "appa" }), "done", "2"], env);
+  check("intentFolder present: done writes the folder ledger only", r.status === 0 && /- \[x\] \*\*#T2/.test(readFileSync(join(mi, "appa", "tasks.md"), "utf8")) && /- \[ \] \*\*#T1/.test(readFileSync(join(mi, "tasks.md"), "utf8")), r.stderr.trim());
+  // strict args (#T17): help prints usage and exits 0, an unknown flag exits 2, neither touches a ledger
+  const ledgerBefore = readFileSync(tasks, "utf8");
+  for (const f of ["--help", "-h"]) { r = run(["--root", repo, f], env); check(`${f}: usage, exit 0, nothing written`, r.status === 0 && /usage/i.test(r.stdout) && readFileSync(tasks, "utf8") === ledgerBefore); }
+  r = run(["--root", repo, "list", "--help"], env);
+  check("verb --help: usage, exit 0", r.status === 0 && /usage/i.test(r.stdout));
+  r = run(["--root", repo, "--bogus", "list"], env);
+  check("unknown flag: usage on stderr, exit 2", r.status === 2 && /usage/i.test(r.stderr) && readFileSync(tasks, "utf8") === ledgerBefore, r.stderr.trim());
+  for (const args of [["list", "--bogus"], ["done", "107", "--bogus"], ["set", "107", "--bogus"], ["title", "107", "x", "--bogus"]]) { r = run(["--root", repo, ...args], env); check(`${args.join(" ")}: exit 2, ledger untouched`, r.status === 2 && /usage/i.test(r.stderr) && readFileSync(tasks, "utf8") === ledgerBefore, r.stderr.trim()); }
+  r = run(["--root", repo, "add", "Nope", "--planned", "2026-12-20", "--bogus"], env);
+  check("add with an unknown flag: exit 2, nothing written", r.status === 2 && readFileSync(tasks, "utf8") === ledgerBefore, r.stderr.trim());
   r = run(["--root", repo, "done", "999"], env);
   check("unknown ID fails", r.status !== 0 && /task #T999 not found/.test(r.stderr));
 } finally { rmSync(base, { recursive: true, force: true }); }

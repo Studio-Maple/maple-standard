@@ -119,6 +119,49 @@ try {
   g = await evaluate({ tool_name: "Write", tool_input: { file_path: ptasks, content: content + L(3, {}) }, cwd: join(proj, "docs") });
   check("guard: hooks.ledgerGuard=off disables it", !g.deny);
 
+  // --- intentFolder (desk.json): one shared helper resolves the intent ledgers; the guard follows it
+  const { intentLedgerDir, intentLedgerFile } = await import(pathToFileURL(join(HERE, "lib", "intent.mjs")).href);
+  const deskProj = (name, desk) => {
+    const d = join(base, name); mkdirSync(join(d, ".maplelens"), { recursive: true });
+    writeFileSync(join(d, "maple.config.json"), JSON.stringify({ project: { name: "t", slug: "t" } }));
+    if (desk) writeFileSync(join(d, ".maplelens", "desk.json"), JSON.stringify(desk));
+    return d;
+  };
+  const sameFile = (a, b) => a !== null && b !== null && a.replaceAll("\\", "/").toLowerCase() === b.replaceAll("\\", "/").toLowerCase();
+  const mi = join(base, "merged-intent"); mkdirSync(join(mi, "appa"), { recursive: true });
+  const hp = deskProj("h-with", { intentRepo: mi, intentFolder: "appa" }), hn = deskProj("h-without", { intentRepo: mi }), hx = deskProj("h-none", null);
+  check("helper: intentFolder present resolves <repo>/<folder>/<file> for every ledger file", ["tasks.md", "decisions.md", "gaps.md", "goals.md", "log.md"].every((f) => sameFile(intentLedgerFile(hp, f), join(mi, "appa", f))));
+  check("helper: intentFolder absent resolves <repo>/<file> (unchanged)", sameFile(intentLedgerFile(hn), join(mi, "tasks.md")) && sameFile(intentLedgerDir(hn), mi));
+  check("helper: no desk config or no intentRepo resolves to null", intentLedgerFile(hx) === null && intentLedgerFile(deskProj("h-norepo", { intentFolder: "appa" })) === null);
+  const guardCase = async (name, desk, file, bad) => {
+    const proj2 = deskProj(name, desk);
+    const ge = await evaluate({ tool_name: "Write", tool_input: { file_path: file, content: ledger(L(1, {})) }, cwd: proj2 });
+    check(`guard: ${name} -> ${bad ? "denies" : "ignores"} a violating Write to ${file.slice(base.length + 1).replaceAll("\\", "/")}`, bad ? !!ge.deny && /#T1/.test(ge.deny) : !ge.deny, ge.deny);
+  };
+  await guardCase("g-with-folder", { intentRepo: mi, intentFolder: "appa" }, join(mi, "appa", "tasks.md"), true);
+  await guardCase("g-with-folder-other", { intentRepo: mi, intentFolder: "appa" }, join(mi, "tasks.md"), false);
+  await guardCase("g-no-folder", { intentRepo: mi }, join(mi, "tasks.md"), true);
+  await guardCase("g-no-folder-sub", { intentRepo: mi }, join(mi, "appa", "tasks.md"), false);
+  // --- strict args for check-ledger.mjs and task.mjs (#T17): nothing is read as a path, nothing is written
+  const snap = (d) => spawnSync("git", ["status", "--porcelain", "--ignored"], { cwd: d, encoding: "utf8" }).stdout;
+  const sd = join(base, "strict"); mkdirSync(sd); spawnSync("git", ["init", "-q"], { cwd: sd });
+  const before0 = snap(sd);
+  for (const [label, script] of [["check-ledger", CHECK], ["task", TASK]]) {
+    for (const f of ["--help", "-h"]) {
+      const o = node([script, f], { cwd: sd });
+      check(`${label} ${f}: usage on stdout, exit 0, writes nothing`, o.status === 0 && /usage/i.test(o.stdout) && o.stderr === "" && snap(sd) === before0, o.stderr);
+    }
+    const o = node([script, "--bogus"], { cwd: sd });
+    check(`${label} unknown flag: usage on stderr, exit 2, writes nothing`, o.status === 2 && /usage/i.test(o.stderr) && snap(sd) === before0, o.stderr);
+  }
+  let o2 = node([CHECK, "--warn", "--hlep"], { cwd: sd });
+  check("check-ledger: unknown flag next to a valid one still exits 2", o2.status === 2);
+  o2 = node([TASK, "add", "x", "--bogus"], { cwd: sd });
+  check("task add: unknown flag exits 2 before allocating anything", o2.status === 2 && snap(sd) === before0, o2.stderr);
+  writeFileSync(join(sd, "t.md"), ledger(L(1, { planned: "2026-12-10" })));
+  o2 = node([CHECK, join(sd, "t.md"), "--today", TODAY], { cwd: sd });
+  check("check-ledger: a normal file argument still works", o2.status === 0, o2.stdout + o2.stderr);
+
   // --- pre-commit hook in a plain intent repo (merged MapleIntent layout: one folder per app)
   const intent = join(base, "intent"); mkdirSync(join(intent, "appa"), { recursive: true });
   const gi = (...a) => spawnSync("git", a, { cwd: intent, encoding: "utf8" });

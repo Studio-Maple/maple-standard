@@ -13,6 +13,7 @@
  *     --json      machine-readable result
  *     --today D   override today's date (tests)
  *   node check-ledger.mjs --staged [--repo <dir>]          pre-commit: every staged tasks.md vs its HEAD version; fails only on NEW violations
+ *   --help, -h   print usage, exit 0. An unknown flag: usage, exit 2. Never read as a file path; nothing is read or written.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -100,7 +101,17 @@ export function checkStaged(repo, today = todayLocal()) {
   return out;
 }
 
+const USAGE = `usage: check-ledger.mjs <tasks.md> [...] [--warn] [--json] [--today YYYY-MM-DD]
+       check-ledger.mjs --staged [--repo <dir>] [--warn] [--json] [--today YYYY-MM-DD]
+  --help, -h: this text`;
+
 function main(argv) {
+  // Strict parse first: help and unknown flags exit before anything is read, run or written.
+  const known = new Set(["--warn", "--json", "--staged", "--repo", "--today"]);
+  if (argv.includes("--help") || argv.includes("-h")) { console.log(USAGE); return 0; }
+  const unknown = argv.find((a, i) => a.startsWith("-") && !known.has(a) && !["--repo", "--today"].includes(argv[i - 1]));
+  if (unknown !== undefined) { console.error(`unknown flag: ${unknown}
+${USAGE}`); return 2; }
   let warn = false, json = false, staged = false, repo = process.cwd(), today = todayLocal();
   const files = [];
   for (let i = 0; i < argv.length; i++) {
@@ -118,7 +129,7 @@ function main(argv) {
     else for (const b of bad) console.error(`ledger flow rule (D096): ${b.file} adds violations:\n${formatViolations(b.violations).replace(/^/gm, "  ")}\n  ${EXAMPLE}`);
     return bad.length && !warn ? 1 : 0;
   }
-  if (!files.length) { console.error("usage: check-ledger.mjs <tasks.md> [...] [--warn] [--json]  |  --staged [--repo <dir>]"); return 2; }
+  if (!files.length) { console.error(USAGE); return 2; }
   const result = files.map((f) => ({ file: f, ...checkText(readFileSync(resolve(f), "utf8"), today) }));
   const total = result.reduce((n, r) => n + r.violations.length, 0);
   if (json) console.log(JSON.stringify({ ok: total === 0, files: result }, null, 2));

@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-08",
+  "generated": "2026-12-09",
   "generator": "plugin/scripts/docs/generate-docs-index.mjs",
   "description": "Machine-readable map of docs/**/*.md preambles (OKF v0.1 frontmatter or legacy prose — docs/decisions.md D010). Regenerate after any preamble/description change: run this script (or check-docs-drift.mjs --fix).",
   "files": [
@@ -169,6 +169,7 @@
         "plugin/scripts/docs/task.mjs",
         "plugin/scripts/docs/install-ledger-hook.mjs",
         "plugin/hooks/guards/ledger-guard.mjs",
+        "plugin/scripts/docs/lib/intent.mjs",
         "plugin/scripts/docs/check-ledger.test.mjs"
       ],
       "related": [

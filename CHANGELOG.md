@@ -5,6 +5,14 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.28.2] - 2026-12-09
+
+Plugin v0.28.2: `intentFolder` in the desk config, and strict arguments for `check-ledger.mjs` / `task.mjs` (#T17).
+
+- **`intentFolder`.** `.maplelens/desk.json` may name an optional `intentFolder` next to `intentRepo`; the intent ledgers are then read from `<intentRepo>/<intentFolder>/` (one intent repo, a folder per app). Absent: unchanged. One shared helper, `plugin/scripts/docs/lib/intent.mjs`, now resolves the intent ledger files for `task.mjs` and the PreToolUse `ledger-guard`; the other consumers need no change (`check-ledger.mjs` takes explicit paths, the pre-commit hook matches `tasks.md` at any depth, `write-scope-guard` allows the whole intent repo). Doc: `docs/ledger-flow.md`.
+- **Fixed (#T17).** `check-ledger.mjs --help` was read as a file path and `task.mjs --help` was an unknown command. Both now parse strictly: `--help`/`-h` prints usage (exit 0); an unknown flag prints usage (exit 2); nothing is written. Same pattern as the v0.28.1 installer.
+- **Re-run the ledger installer.** `check-ledger.mjs` changed, and `install-ledger-hook.mjs --check` compares the installed copy byte for byte: run `install-ledger-hook.mjs <repo>` once in each intent repo to refresh it.
+
 ## [0.28.1] - 2026-12-09
 
 Plugin v0.28.1: `install-ledger-hook.mjs` no longer clobbers an existing pre-commit (D096, #T944).

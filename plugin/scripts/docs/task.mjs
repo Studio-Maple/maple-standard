@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { resolveDocsConfig } from "./lib/config.mjs";
 import { allocateAndInsert } from "./next-task-id.mjs";
 import { setTaskFields } from "../agent-wt/task-fields.mjs";
+import { intentLedgerFile } from "./lib/intent.mjs";
 import { EXAMPLE, problemsOf, tasksIn } from "./check-ledger.mjs";
 
 const STATUSES = new Set(["open", "in progress", "blocked", "review", "done", "failed", "cancelled"]);
@@ -14,7 +15,17 @@ const KEYS = new Set(["status", "priority", "area", "plain", "goal", "size", "wo
 const DATE_KEYS = new Set(["planned", "due"]);
 const taskLine = /^- \[([ x])\] \*\*#T(\d+) — (.*?)\.\*\*(.*)$/;
 
+const USAGE = `usage: task.mjs [--root <repo> | --app <tenant>] <command> [args]
+  list [--status <status>]
+  add <title> --planned YYYY-MM-DD [--body <text>] [--section <name>] [--set key=value ...]
+  set <ID> key=value [key=value ...]
+  done <ID>
+  title <ID> "<new title>"
+  --help, -h: this text`;
+class UsageError extends Error { exitCode = 2; }
 function fail(message) { throw new Error(message); }
+function usageFail(message) { throw new UsageError(`${message}
+${USAGE}`); }
 function taskRef(value) {
   const m = /^(?:#T)?(\d+)$/.exec(String(value));
   if (!m) fail(`invalid task ID: ${value}`);
@@ -43,13 +54,8 @@ function rootFromApp(slug, env) {
   if (!desk.stateDir) fail(`local app "${slug}" has no stateDir`);
   return dirname(dirname(resolve(desk.stateDir)));
 }
-function intentTasksFile(root) {
-  try {
-    const desk = JSON.parse(readFileSync(resolve(root, ".maplelens", "desk.json"), "utf8"));
-    if (typeof desk.intentRepo === "string" && desk.intentRepo) return resolve(root, desk.intentRepo, "tasks.md");
-  } catch { /* no desk config: fall back to maple.config.json */ }
-  return null;
-}
+// null (no desk config / no intentRepo) falls back to maple.config.json
+const intentTasksFile = (root) => intentLedgerFile(root, "tasks.md");
 function parseField(value) {
   const i = value.indexOf("=");
   if (i <= 0) fail(`invalid field: ${value}`);
@@ -63,6 +69,14 @@ function parseField(value) {
 function parse(argv) {
   let root = null, app = null;
   const args = [];
+  // Strict flags over the WHOLE argv: help anywhere prints usage; any flag outside the known set is a usage error (exit 2).
+  // Task IDs and key=value pairs never start with "-", so this cannot swallow a legitimate argument.
+  const VALUE_FLAGS = new Set(["--root", "--app", "--status", "--body", "--section", "--planned", "--set"]);
+  if (argv.includes("--help") || argv.includes("-h")) return { help: true };
+  for (let i = 0; i < argv.length; i++) {
+    if (VALUE_FLAGS.has(argv[i])) i++;
+    else if (argv[i].startsWith("-")) usageFail(`unknown flag: ${argv[i]}`);
+  }
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--root") root = argv[++i] || fail("--root requires a value");
     else if (argv[i] === "--app") app = argv[++i] || fail("--app requires a value");
@@ -89,8 +103,9 @@ function write(file, text) { writeFileSync(file, text, "utf8"); }
 
 export async function run(argv, env = process.env) {
   const parsed = parse(argv);
+  if (parsed.help) return USAGE;
   const root = parsed.app ? rootFromApp(parsed.app, env) : parsed.root ? resolve(parsed.root) : rootFromGit();
-  // The desk syncs <intentRepo>/tasks.md; prefer it over maple.config.json so a
+  // The desk syncs <intentRepo>[/<intentFolder>]/tasks.md; prefer it over maple.config.json so a
   // stale checkout of the app cannot point at an old in-repo ledger.
   const file = intentTasksFile(root) ?? resolveDocsConfig(root, env).tasks;
   const [verb = "list", ...rest] = parsed.args;
@@ -115,6 +130,7 @@ export async function run(argv, env = process.env) {
       else if (rest[i] === "--set") fields.push(parseField(rest[++i] ?? fail("--set requires key=value")));
       // Accept `--set a=b c=d` as well as repeated --set flags.
       else if (rest[i].includes("=")) fields.push(parseField(rest[i]));
+      else if (rest[i].startsWith("-")) usageFail(`unknown flag: ${rest[i]}`);
       else fail(`unknown argument: ${rest[i]}`);
     }
     // Refuse BEFORE allocating, so a refused add does not burn an ID.
@@ -161,4 +177,4 @@ export async function run(argv, env = process.env) {
 }
 
 function isMain() { return process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url); }
-if (isMain()) run(process.argv.slice(2)).then((out) => { if (out) process.stdout.write(out + "\n"); }).catch((err) => { process.stderr.write(`${err.message || String(err)}\n`); process.exit(1); });
+if (isMain()) run(process.argv.slice(2)).then((out) => { if (out) process.stdout.write(out + "\n"); }).catch((err) => { process.stderr.write(`${err.message || String(err)}\n`); process.exit(err.exitCode ?? 1); });

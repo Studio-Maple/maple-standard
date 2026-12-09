@@ -6,7 +6,7 @@ tags: [ledger, tasks, hooks, enforcement]
 timestamp: 2026-12-09
 audience: agents and the owner writing or backfilling tasks.md
 authoritative_for: [the ledger flow rule syntax, the validator, its three enforcement points]
-code: [plugin/scripts/docs/check-ledger.mjs, plugin/scripts/docs/task.mjs, plugin/scripts/docs/install-ledger-hook.mjs, plugin/hooks/guards/ledger-guard.mjs, plugin/scripts/docs/check-ledger.test.mjs]
+code: [plugin/scripts/docs/check-ledger.mjs, plugin/scripts/docs/task.mjs, plugin/scripts/docs/install-ledger-hook.mjs, plugin/hooks/guards/ledger-guard.mjs, plugin/scripts/docs/lib/intent.mjs, plugin/scripts/docs/check-ledger.test.mjs]
 ---
 # Ledger flow rule
 
@@ -45,7 +45,7 @@ node plugin/scripts/docs/check-ledger.mjs docs/tasks.md [--warn] [--json]   # `#
    a violation it did not have (so `status=blocked` needs depends/waits, and removing the only trigger is refused). The
    error names what to add, with an example.
 2. **PreToolUse `ledger-guard`** (plugin hook, D065): Write/Edit/MultiEdit on the file named by `maple.config.json`
-   `docs.tasks` (or the desk's `intentRepo/tasks.md`) is validated on the RESULTING content and denied when it adds a
+   `docs.tasks` (or the desk's `<intentRepo>[/<intentFolder>]/tasks.md`) is validated on the RESULTING content and denied when it adds a
    violation; violations already in the file never block an unrelated edit (backfill period). A shell redirect, `tee`,
    `sed -i` or `Set-/Add-Content` into the ledger is refused outright (it cannot be validated before it runs); use
    `task.mjs` or the Edit tool. `maple.config.json` `hooks.ledgerGuard`: `off | warn | deny` (default `deny`).
@@ -65,4 +65,6 @@ node plugin/scripts/docs/check-ledger.mjs docs/tasks.md [--warn] [--json]   # `#
 - Writes that bypass the plugin (editor outside Claude Code, `node -e`, a script that writes the file) are caught only
   by the pre-commit hook, and only in repos where it is installed.
 - The `depends` target is not checked for existence (closed tasks are swept from the ledger).
+- **Desk config, `intentFolder`.** `.maplelens/desk.json` names `intentRepo` (the intent repo, relative to the project or absolute) and, when one repo holds every app with a folder per app, an optional `intentFolder`. The intent ledgers (`tasks.md`, `decisions.md`, `gaps.md`, `goals.md`, `log.md`) then live in `<intentRepo>/<intentFolder>/`; without it they sit at the repo's top level (unchanged). One helper, `plugin/scripts/docs/lib/intent.mjs` (`intentLedgerFile`), resolves them for `task.mjs` and `ledger-guard`. The pre-commit hook needs no config (any staged `tasks.md` at any depth), and `write-scope-guard` already allows the whole intent repo.
+- `task.mjs` and `check-ledger.mjs` parse flags strictly (#T17): `--help`/`-h` prints usage (exit 0); an unknown flag prints usage on stderr (exit 2); nothing is read as a path or written in either case.
 - The desk's own write-through commits go through git, so the pre-commit hook applies to them.
