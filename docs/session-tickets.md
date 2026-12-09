@@ -67,7 +67,7 @@ project". A project's own desk sends its `app` the same way, and none when healt
 
 ## Hooks
 
-- **SessionStart** (`hooks/tickets.mjs`): health check (1.5 s), caches up/down, injects which desk and "Bind a ticket before
+- **SessionStart** (`hooks/tickets.mjs`): health check (1.5 s desk request, 10 s whole call), caches up/down/slow, injects which desk and "Bind a ticket before
   changing anything: /ticket T### or /ticket new "title"". Desk down, too old (404 on `/v1/tickets/*`) or credential not stored:
   a loud `systemMessage`, never a block. No desk serving the project: silent. A resumed session keeps its ticket.
 - **PreToolUse** (`hooks/guards/ticket-guard.mjs`, inside the D065 dispatcher): Edit / Write / MultiEdit / NotebookEdit and
@@ -99,18 +99,18 @@ Hook entries on `AskUserQuestion` only. Desk routes (snake_case JSON, write toke
 - PostToolUse: `POST /v1/tickets/unwait` `{session_id}` (only after a wait that reached, or may have reached, the desk).
 - Skipped without a call when the session holds no ticket, or when SessionStart's health answer lacked `owner_queue: 1` (older desk).
 - Hard cap 1.5 s for the whole call (secret wrapper start included); any 4xx / 5xx / timeout / network error fails open.
-  Events `owner-wait` and `owner-unwait` carry a `verdict` (`waiting`, `cleared`, `old`, `down`, `http`, `no-desk`, `no-credential`).
+  Events `owner-wait` and `owner-unwait` carry a `verdict` (`waiting`, `cleared`, `old`, `down`, `slow`, `http`, `no-desk`, `no-credential`).
 - Options (when SessionStart's health answer had `owner_options: 1`, cached as `ownerOptions`): `options: [{label, description?, recommended?}]` from the first question's options. A trailing " (Recommended)" is stripped from the label and sets `recommended: true`; labels 1-60 chars, unique ignoring case; description truncated to 300; 2-4 entries, and fewer than 2 valid ones means no `options`. A desk that did not advertise `owner_options` never receives them. On a 400 (e.g. `secret_in_detail`) the wait is retried once without options inside the same 1.5 s cap, then fails open as before.
 - Never sent: the answers. Only the question text and its option labels/descriptions.
 
 ## Events
 
 `.maple/ticket-events.jsonl` (main checkout): `pretool` (verdict `warned` | `blocked` | `desk-unavailable`), `session-start`
-(desk `up` | `down` | `old` | `none-serves` | `no-app-support` | `unknown-app` | `no-credential`), `stop`, `session-end`, `heartbeat-nudge`, `owner-wait`, `owner-unwait`, and the CLI's `bind`,
+(desk `up` | `down` | `slow` | `old` | `none-serves` | `no-app-support` | `unknown-app` | `no-credential`), `stop`, `session-end`, `heartbeat-nudge`, `owner-wait`, `owner-unwait`, and the CLI's `bind`,
 `switch`, `new`, `log`, `unbind`.
 
 ## Warn to block plan
 
 Ship at `warn`. After a few days count `pretool` `warned` events per session in the events file: when unbound edits are rare
-and the desk was `up`, set `"tickets": "block"`. `block` is per project and reversible in one line. A desk that is down,
+and the desk was `up`, set `"tickets": "block"`. `slow` means the plugin's own call cap fired on a busy machine before the desk answered: it is not "down", block mode stays armed, and `/ticket` (45 s cap) binds and refreshes the cached desk state. `block` is per project and reversible in one line. A desk that is down,
 unknown or not serving the project never blocks, in any mode.

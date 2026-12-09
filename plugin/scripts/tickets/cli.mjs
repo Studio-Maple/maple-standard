@@ -12,10 +12,13 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { callDesk, loadTickets, logEvent, readCache, resolveServing, taskRefOf, withApp, writeCache } from "./lib.mjs";
 
+/** Whole-call cap for this CLI. A session runs it on purpose and can wait: on a busy machine the wrapper's credential read alone takes 10 s+. */
+export const CLI_HARD_MS = 45000;
 const USAGE = 'usage: /ticket [T###] | new "<title>" | log "<what was done>" | done';
 
 /** Returns { code, stdout, stderr }. `deps.call` replaces the desk call (tests). */
-export function main(argv, { env = process.env, now = new Date(), call = callDesk } = {}) {
+export function main(argv, { env = process.env, now = new Date(), call: rawCall = callDesk } = {}) {
+  const call = (t, method, path, body, opts) => rawCall(t, method, path, body, { hardMs: CLI_HARD_MS, ...opts });
   const out = (code, msg) => ({ code, stdout: code === 0 ? `${msg}\n` : "", stderr: code === 0 ? "" : `ticket: ${msg}\n` });
   const rest = [];
   const o = {};
@@ -40,7 +43,11 @@ export function main(argv, { env = process.env, now = new Date(), call = callDes
   const ev = (kind, extra = {}) => logEvent(cfg, { sessionId, kind, ...extra }, now);
   const asError = (r) => {
     if (r.kind === "old") return out(1, "the desk does not know tickets yet (404): restart it on newer code");
-    if (r.kind === "down") return out(1, "the desk is not reachable");
+    if (r.kind === "slow") return out(1, `the call timed out after ${CLI_HARD_MS / 1000} s before the desk answered (this machine is busy; the desk is not known to be down): run it again`);
+    if (r.kind === "down") {
+      if (!cache.desk?.silent) save({ desk: { ...cache.desk, up: false, reason: "down", checkedAt: now.toISOString() } }); // a desk that is really down stops blocking (ticket-guard)
+      return out(1, "the desk is not reachable");
+    }
     if (r.kind === "no-credential") return out(1, `credential "${serving.tokenRef}" is not stored (maple-secret)`);
     if (r.body?.error === "use_own_desk") return out(1, "use_own_desk: the desk says this project has its own desk, but none is registered here");
     const known = Array.isArray(r.body?.apps) ? ` (known apps: ${r.body.apps.join(", ")})` : Array.isArray(r.body?.known) ? ` (known apps: ${r.body.known.join(", ")})` : "";
@@ -52,13 +59,23 @@ export function main(argv, { env = process.env, now = new Date(), call = callDes
   const cmd = first.toLowerCase();
   const text = args.join(" ").trim();
 
-  if (serving.appKey) {
-    health = Array.isArray(cache.desk?.apps) ? { apps: cache.desk.apps } : null;
+  // The hooks read the desk state the session-start check cached. When that check failed (down, or just slow) refresh it here,
+  // so one working /ticket call repairs the session: the guard, the owner-question mirror and the app key all follow the cache.
+  const stale = cache.desk?.up === false && !cache.desk.silent;
+  if (serving.appKey || stale) {
+    health = !stale && Array.isArray(cache.desk?.apps) ? { apps: cache.desk.apps } : null;
     if (!health) {
       const h = call(target, "GET", "/v1/tickets/health", undefined, { timeoutMs: 3000, env });
       if (h.kind !== "ok") return asError(h);
       health = { apps: Array.isArray(h.body?.apps) ? h.body.apps : null };
+      const sendApp = serving.appKey && health.apps?.includes(serving.appKey) ? serving.appKey : null;
+      if (stale && !(serving.shared && !sendApp)) {
+        cache.desk = { up: true, apiUrl: serving.apiUrl, app: h.body?.app ?? null, apps: health.apps, sendApp, ownerQueue: Number(h.body?.owner_queue) === 1, ownerOptions: Number(h.body?.owner_options) === 1, checkedAt: now.toISOString() };
+        save({});
+      }
     }
+  }
+  if (serving.appKey) {
     if (health.apps?.includes(serving.appKey)) app = serving.appKey;
     else if (serving.shared) return out(1, health.apps ? `the serving desk does not list this project (app "${serving.appKey}"); it knows: ${health.apps.join(", ") || "none"}` : "the serving desk does not support other apps yet (restart it on newer code)");
   }

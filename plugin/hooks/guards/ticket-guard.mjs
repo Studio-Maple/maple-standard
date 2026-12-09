@@ -42,7 +42,10 @@ export function check(ctx, deps = {}) {
     }
     return null;
   }
-  const deskDown = cache.desk && cache.desk.up === false;
+  // "slow" = the session-start health check hit our own spawn cap on a busy machine: the desk is not known to be down, so
+  // block mode still applies. The session binds with /ticket (which waits long enough); a desk that is really down is then
+  // recorded as "down" by the CLI and stops blocking.
+  const deskDown = cache.desk && cache.desk.up === false && cache.desk.reason !== "slow";
   const block = cfg.mode === "block" && !deskDown;
   logEvent(cfg, { sessionId, kind: "pretool", tool: what, verdict: deskDown ? "desk-unavailable" : block ? "blocked" : "warned", mode: cfg.mode }, now);
   if (block) return { deny: `BLOCKED (ticket-guard): ${what} without a ticket. ${BIND_HINT}` };

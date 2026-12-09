@@ -11,7 +11,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { evaluate } from "../../hooks/guard.mjs";
 import { questionOptions, run as hookRun } from "../../hooks/tickets.mjs";
-import { cachePath, mainRootFs } from "../tickets/lib.mjs";
+import { CLI_HARD_MS, main as cliMain } from "../tickets/cli.mjs";
+import { cachePath, callDesk, mainRootFs } from "../tickets/lib.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "..", "tickets", "cli.mjs");
@@ -227,6 +228,53 @@ try {
     mkdirSync(join(blk.root, ".maple"), { recursive: true });
     writeFileSync(join(blk.root, ".maple", "session-roles.json"), JSON.stringify([{ sessionId: "g5", role: "pm" }]));
     assert.ok((await edit(blk, "g5")).deny, "a pm session still needs a ticket");
+  });
+
+  await t("slow is not down: a spawn-cap timeout is 'slow'; a slow session-start check keeps block mode armed; /ticket waits longer, says so, and repairs the cached desk", async () => {
+    const tgt = { apiUrl: API, tokenRef: REF };
+    assert.equal(callDesk(tgt, "GET", "/v1/tickets/health", undefined, { spawn: () => ({ error: Object.assign(new Error("t"), { code: "ETIMEDOUT" }) }) }).kind, "slow");
+    assert.equal(callDesk(tgt, "GET", "/v1/tickets/health", undefined, { spawn: () => ({ error: Object.assign(new Error("e"), { code: "ENOENT" }) }) }).kind, "down");
+    assert.equal(callDesk(tgt, "GET", "/v1/tickets/health", undefined, { spawn: () => ({ status: 4, stdout: "" }) }).kind, "down");
+    // guard: block mode stays armed after a slow health check, and stays fail-open after a real "down"
+    const r = repo({ tickets: "block", writeTokenRef: REF });
+    mkdirSync(join(r.root, ".maple", "tickets"), { recursive: true });
+    writeFileSync(cachePath(r.root, "sl1"), JSON.stringify({ ticket: null, desk: { up: false, reason: "slow" } }));
+    assert.match((await edit(r, "sl1")).deny ?? "", /without a ticket/);
+    // SessionStart: slow is cached as slow and the message tells the session to bind
+    const st = hookRun({ hook_event_name: "SessionStart", session_id: "sl2", cwd: r.root }, { call: () => ({ kind: "slow", status: null, body: null }) });
+    assert.equal(cacheOf(r.root, "sl2").desk.reason, "slow");
+    assert.match(st.out.systemMessage, /timed out before an answer/);
+    assert.match(st.out.systemMessage, /changes are blocked until then/);
+    // CLI: every call carries the long cap; slow is reported as slow, never as "not reachable"
+    const prev = process.cwd();
+    process.chdir(r.root);
+    try {
+      const seen = [];
+      const slow = (tg, m, p, b, o) => { seen.push(o); return { kind: "slow", status: null, body: null }; };
+      let x = cliMain(["T5", "--session", "sl1"], { env: r.env, call: slow });
+      assert.equal(x.code, 1);
+      assert.match(x.stderr, /timed out after 45 s before the desk answered/);
+      assert.doesNotMatch(x.stderr, /not reachable/);
+      assert.ok(seen.length && seen.every((o) => o.hardMs === CLI_HARD_MS));
+      assert.equal(cacheOf(r.root, "sl1").desk.reason, "slow", "a slow CLI call does not mark the desk down");
+      // a working call repairs the stale desk record, then binds
+      const ok = (tg, m, p) => p.includes("/health") ? { kind: "ok", status: 200, body: { app: "P", owner_queue: 1, owner_options: 1 } } : { kind: "ok", status: 200, body: { ticket: { task_ref: "#T5", opened_at: "2026-01-01T00:00:00Z" } } };
+      x = cliMain(["T5", "--session", "sl1"], { env: r.env, call: ok });
+      assert.equal(x.code, 0, x.stderr);
+      const c = cacheOf(r.root, "sl1");
+      assert.equal(c.desk.up, true);
+      assert.equal(c.desk.ownerQueue, true);
+      assert.equal(c.ticket.task_ref, "#T5");
+      assert.equal((await edit(r, "sl1")).deny, undefined);
+      // a desk that is really down is recorded as down, so block mode stops blocking a session that cannot bind
+      writeFileSync(cachePath(r.root, "sl3"), JSON.stringify({ ticket: null, desk: { up: false, reason: "slow" } }));
+      x = cliMain(["T5", "--session", "sl3"], { env: r.env, call: () => ({ kind: "down", status: null, body: null }) });
+      assert.match(x.stderr, /not reachable/);
+      assert.equal(cacheOf(r.root, "sl3").desk.reason, "down");
+      assert.equal((await edit(r, "sl3")).deny, undefined);
+    } finally {
+      process.chdir(prev);
+    }
   });
 
   await t("worktrees share the main checkout's cache (no git spawn needed to find it)", async () => {

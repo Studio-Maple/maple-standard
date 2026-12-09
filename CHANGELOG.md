@@ -5,6 +5,14 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.35.1] - 2026-12-09
+
+Plugin v0.35.1: session tickets no longer call a busy machine "desk down" (#T23).
+
+- **Slow is not down.** On a loaded machine the secret wrapper (node, a PowerShell credential read, node) takes 10 s or more; the 5.5 s cap fired and `callDesk` reported "down". A spawn-cap timeout is now its own kind, `slow`, and the `/ticket` CLI says so (`plugin/scripts/tickets/lib.mjs`, `cli.mjs`).
+- **The CLI waits.** Every `/ticket` call has a 45 s whole-call cap (`CLI_HARD_MS`); the session-start health check has 10 s and the session-end unbind 8 s (`plugin/hooks/tickets.mjs`).
+- **Block mode keeps its teeth.** A slow session-start check no longer disarms the ticket guard for the whole session; only a desk that is really down does. One working `/ticket` call refreshes the cached desk state, and a real "down" answer records it (`plugin/hooks/guards/ticket-guard.mjs`).
+
 ## [0.35.0] - 2026-12-09
 
 Plugin v0.35.0: drive proof survives worktrees; cwd-guard message fix.

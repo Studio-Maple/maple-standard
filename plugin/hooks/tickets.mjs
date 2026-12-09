@@ -15,8 +15,10 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { callDesk, loadTickets, logEvent, readCache, resolveServing, withApp, writeCache } from "../scripts/tickets/lib.mjs";
 
-export const HEALTH_TIMEOUT_MS = 1500;
-export const END_TIMEOUT_MS = 1500;
+export const HEALTH_TIMEOUT_MS = 1500; // desk request
+export const HEALTH_HARD_MS = 10000; // whole call at session start: on a busy machine the secret wrapper alone takes seconds
+export const END_TIMEOUT_MS = 1500; // desk request
+export const END_HARD_MS = 8000; // whole call at session end, same reason as HEALTH_HARD_MS (a lost unbind leaves the ticket held on the desk)
 export const NUDGE_THROTTLE_MS = 10 * 60000;
 export const MIRROR_TIMEOUT_MS = 1000; // desk request
 export const MIRROR_HARD_MS = 1500; // whole call, secret-wrapper start included: the question is never held longer
@@ -89,7 +91,8 @@ export function run(input, deps = {}) {
     const problem = (reason, text) => {
       writeCache(cfg.main, sessionId, { ...cache, desk: { up: false, reason, checkedAt: now.toISOString() } }, now);
       ev("session-start", { desk: reason });
-      const msg = `TICKETS: ${text}. Sessions here are meant to work under a board-task ticket; this one cannot get one right now (not blocking).`;
+      const tail = reason === "slow" ? `Bind a ticket before changing anything: /ticket T### or /ticket new "title" (the command waits longer than this check${cfg.mode === "block" ? "; changes are blocked until then" : ""}).` : "Sessions here are meant to work under a board-task ticket; this one cannot get one right now (not blocking).";
+      const msg = `TICKETS: ${text}. ${tail}`;
       return { out: { systemMessage: msg, hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: msg } } };
     };
     const serving = (deps.serving ?? resolveServing)(cfg);
@@ -98,9 +101,10 @@ export function run(input, deps = {}) {
       return { out: null };
     }
     const desk = serving;
-    const r = call({ apiUrl: desk.apiUrl, tokenRef: desk.tokenRef }, "GET", "/v1/tickets/health", undefined, { timeoutMs: HEALTH_TIMEOUT_MS });
+    const r = call({ apiUrl: desk.apiUrl, tokenRef: desk.tokenRef }, "GET", "/v1/tickets/health", undefined, { timeoutMs: HEALTH_TIMEOUT_MS, hardMs: HEALTH_HARD_MS });
     if (r.kind === "old") return problem("old", `the desk at ${desk.apiUrl} does not know tickets yet (restart it on newer code)`);
     if (r.kind === "no-credential") return problem("no-credential", `credential "${desk.tokenRef}" is not stored`);
+    if (r.kind === "slow") return problem("slow", `the desk check at ${desk.apiUrl} timed out before an answer (this machine is busy; the desk is not known to be down)`);
     if (r.kind !== "ok") return problem("down", `the desk at ${desk.apiUrl} is not reachable`);
     const apps = Array.isArray(r.body?.apps) ? r.body.apps : null;
     const sendApp = desk.appKey && apps?.includes(desk.appKey) ? desk.appKey : null;
@@ -144,7 +148,7 @@ export function run(input, deps = {}) {
 
   if (event === "PostToolUse" || event === "UserPromptSubmit") {
     let c = cache;
-    if (event === "PostToolUse" && input?.tool_name === "AskUserQuestion" && ["waiting", "down"].includes(cache.ownerWait)) { // "down" may be a timeout after the desk got it
+    if (event === "PostToolUse" && input?.tool_name === "AskUserQuestion" && ["waiting", "down", "slow"].includes(cache.ownerWait)) { // "down" / "slow" may be a timeout after the desk got it
       const sv = (deps.serving ?? resolveServing)(cfg);
       let verdict = "no-desk";
       if (sv.ok && !cache.desk?.silent) {
@@ -176,7 +180,7 @@ export function run(input, deps = {}) {
     const sv = (deps.serving ?? resolveServing)(cfg);
     let verdict = "no-desk";
     if (sv.ok && !cache.desk?.silent) {
-      const r = call({ apiUrl: sv.apiUrl, tokenRef: sv.tokenRef }, "POST", ...withApp("POST", "/v1/tickets/unbind", { session_id: sessionId, reason: "session-end" }, cache.desk?.sendApp), { timeoutMs: END_TIMEOUT_MS });
+      const r = call({ apiUrl: sv.apiUrl, tokenRef: sv.tokenRef }, "POST", ...withApp("POST", "/v1/tickets/unbind", { session_id: sessionId, reason: "session-end" }, cache.desk?.sendApp), { timeoutMs: END_TIMEOUT_MS, hardMs: END_HARD_MS });
       verdict = r.kind === "ok" ? "unbound" : r.kind;
       if (r.kind === "ok") writeCache(cfg.main, sessionId, { ...cache, ticket: null, writesSinceLog: 0 }, now);
     }

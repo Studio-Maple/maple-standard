@@ -181,15 +181,17 @@ export function logEvent(cfg, ev, now = new Date()) {
 
 /**
  * One desk call through the sanctioned wrapper. Never throws. Returns
- * { kind: "ok"|"http"|"old"|"down"|"no-credential", status, body }:
+ * { kind: "ok"|"http"|"old"|"down"|"slow"|"no-credential", status, body }:
  * ok = 2xx; http = other status (body carries {error,message}); old = 404 on /v1/tickets* (desk not restarted on newer code);
- * down = unreachable / timed out; no-credential = the credential ref is not stored.
+ * down = the desk did not answer (network error / its own request timeout); slow = OUR spawn cap fired before the wrapper
+ * finished (a busy machine: the credential read alone can take 10 s+), which says nothing about the desk;
+ * no-credential = the credential ref is not stored.
  * `hardMs` caps the whole spawn (wrapper start included); default timeoutMs + 2500. Hot-path callers set it tight.
  */
-export function callDesk({ apiUrl, tokenRef }, method, path, body, { timeoutMs = 1500, hardMs, env = process.env } = {}) {
+export function callDesk({ apiUrl, tokenRef }, method, path, body, { timeoutMs = 1500, hardMs, env = process.env, spawn = spawnSync } = {}) {
   const args = [SECRET, "run", "--env", `${TOKEN_ENV}=${tokenRef}`, "--", process.execPath, CLIENT, "--url", apiUrl, "--method", method, "--path", path, "--timeout", String(timeoutMs)];
-  const r = spawnSync(process.execPath, args, { input: body === undefined ? "" : JSON.stringify(body), encoding: "utf8", timeout: hardMs ?? timeoutMs + 2500, windowsHide: true, env });
-  if (r.error) return { kind: "down", status: null, body: null };
+  const r = spawn(process.execPath, args, { input: body === undefined ? "" : JSON.stringify(body), encoding: "utf8", timeout: hardMs ?? timeoutMs + 2500, windowsHide: true, env });
+  if (r.error) return { kind: r.error.code === "ETIMEDOUT" ? "slow" : "down", status: null, body: null };
   if (r.status === 2) return { kind: "no-credential", status: null, body: null };
   if (r.status !== 0) return { kind: r.status === 5 ? "no-credential" : "down", status: null, body: null };
   let out;
