@@ -11,7 +11,7 @@ Plugin v0.33.0: the correction-to-lint loop (D099, #T19): a repeated correction 
 
 - **Capture.** `corrections/log.mjs` takes `--kind candidate|review` with `--example` and `--fix` (both required), and `--list [--status] [--kind]`. `/session-end` (reflection), `/review-aspect` and `/repeated` log candidates; nothing builds a rule unasked.
 - **Rules.** `scripts/rules/new-rule.mjs` scaffolds a project-local gate rule (plain script, `maple-allow(<name>): <reason>` exemption) or an ESLint rule from `plugin/templates/rules/`, with a red/green test it runs once (rolled back on failure), a `scripts/rules/registry.json` entry, and the candidate marked built. The fix must be one line (200 chars max).
-- **Cleanup.** `scripts/rules/sweep-violations.mjs` lists every existing violation as `file:line: fix` (`--fail`, `--type`, `--json`); `/sweep-quality` works it first.
+- **Cleanup.** `scripts/rules/sweep-violations.mjs` lists every existing violation as sorted `file:line: rule: fix` plus a `total:` line (`--fail`, `--type`, `--json`); `/sweep-quality` works it first.
 - **Gate.** `ci-local.sh` fast step 1b runs each project rule's test and the gate-rule scan when `scripts/rules/registry.json` exists; new `test:plugin-rules` suite.
 - **Audit.** Two prose rules from the CLAUDE.md template became checks in this repo: `no-blanket-eslint-disable`, `no-service-role-in-src`. Doc: `docs/correction-to-lint.md` (audit table).
 

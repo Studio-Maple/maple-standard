@@ -11,8 +11,8 @@ const rule = {
     docs: { description: __DESCRIPTION__ },
     schema: [],
     messages: {
-      // The fix, in one line. This is what the agent reads at the moment it breaks the rule.
-      violation: __FIX__,
+      // Rule id first (so the agent can find docs/correction-to-lint.md and the rule file), then the fix in one line.
+      violation: __MESSAGE__,
     },
   },
   create(context) {

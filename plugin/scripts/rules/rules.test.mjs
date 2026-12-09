@@ -59,10 +59,17 @@ try {
     const res = await sweep(proj);
     assert.equal(res.violations.length, 1);
     assert.equal(res.violations[0].file, "src/a.ts");
-    assert.match(format(res), /no-console-log: 1 violation\(s\)\n  src\/a\.ts:2: use logger/);
+    assert.match(format(res), /no-console-log: 1 violation\(s\)\n  src\/a\.ts:2: no-console-log: use logger[^\n]*\ntotal: 1\n/);
     writeFileSync(join(proj, "src", "a.ts"), "const a = 1;\n");
     assert.match(format(await sweep(proj)), /clean: no old examples left/);
     assert.equal((await sweep(tmpdir() + "/definitely-not-a-project")).rules.length, 0);
+  });
+
+  await t("sweep output is sorted by rule, file, line and ends in a total", async () => {
+    writeFileSync(join(proj, "src", "z.ts"), "console.log(1);\nconsole.log(2);\n");
+    writeFileSync(join(proj, "src", "a.ts"), "\n\nconsole.log(0);\n");
+    const lines = format(await sweep(proj)).trim().split("\n").slice(1);
+    assert.deepEqual(lines.map((l) => l.trim().split(": ")[0]), ["src/a.ts:3", "src/z.ts:1", "src/z.ts:2", "total"]);
   });
 
   await t("refusals: bad name, multi-line fix, pattern that misses the bad example or hits the good one, duplicate", () => {
@@ -80,7 +87,7 @@ try {
     const r = newRule(["--type", "eslint", "--name", "no-eval-call", "--selector", "CallExpression[callee.name=\"eval\"]", "--fix", "call a named function instead of eval", "--bad", "eval(x)", "--good", "run(x)", "--dir", scratch]);
     assert.equal(r.code, 0, r.stderr);
     assert.ok(existsSync(join(scratch, "eslint-rules/no-eval-call.mjs")));
-    assert.match(readFileSync(join(scratch, "eslint-rules/no-eval-call.mjs"), "utf8"), /violation: "call a named function instead of eval"/);
+    assert.match(readFileSync(join(scratch, "eslint-rules/no-eval-call.mjs"), "utf8"), /violation: "no-eval-call: call a named function instead of eval"/);
     assert.equal(JSON.parse(readFileSync(join(scratch, "scripts/rules/registry.json"), "utf8"))[0].type, "eslint");
   });
 

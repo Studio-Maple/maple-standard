@@ -88,7 +88,7 @@ export function main(argv) {
     Object.assign(vars, { DIRS: js((o.dirs ?? ".").split(",").map((d) => d.trim()).filter(Boolean)), PATTERN: js(o.pattern), FLAGS: js(flags), EXTENSIONS: js(exts) });
   } else {
     if (!o.selector) return fail(2, "--type eslint needs --selector <esquery>, e.g. 'CallExpression[callee.name=\"fetch\"]'");
-    Object.assign(vars, { SELECTOR: js(o.selector), DESCRIPTION: js(cand?.problem ?? fix) });
+    Object.assign(vars, { MESSAGE: js(`${o.name}: ${fix}`), SELECTOR: js(o.selector), DESCRIPTION: js(cand?.problem ?? fix) });
   }
 
   const [ruleTpl, testTpl] = o.type === "gate" ? ["gate-rule.mjs.tpl", "gate-rule.test.mjs.tpl"] : ["eslint-rule.mjs.tpl", "eslint-rule.test.mjs.tpl"];

@@ -6,7 +6,7 @@
 //
 // gate rules: imports the rule file and calls scan(root). eslint rules: runs `eslint . -f json` once and keeps messages
 // whose ruleId ends in /<name> (the rule must be wired into eslint.config.mjs; an unwired rule is reported, not guessed).
-// Prints `file:line: rule: fix`, grouped by rule, with a count per rule. Exit 0, or 1 with --fail when any remain.
+// Prints `file:line: rule: fix`, grouped by rule and sorted (rule, file, line) so two runs diff cleanly, with a count per rule and a total line a loop can track. Exit 0, or 1 with --fail when any remain.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -38,6 +38,7 @@ export async function sweep(root, { only, type } = {}) {
       if (hit === 0 && !eslintOut.some((f) => f.messages.length >= 0)) notes.push(`${r.name}: no files linted`);
     }
   }
+  violations.sort((a, b) => a.rule.localeCompare(b.rule) || a.file.localeCompare(b.file) || a.line - b.line);
   return { rules, violations, notes };
 }
 
@@ -46,8 +47,9 @@ export function format({ rules, violations, notes }) {
   for (const r of rules) {
     const v = violations.filter((x) => x.rule === r.name);
     lines.push(`${r.name}: ${v.length} violation(s)`);
-    for (const x of v) lines.push(`  ${x.file}:${x.line}: ${x.fix}`);
+    for (const x of v) lines.push(`  ${x.file}:${x.line}: ${x.rule}: ${x.fix}`);
   }
+  if (rules.length) lines.push(`total: ${violations.length}`);
   for (const n of notes) lines.push(`note: ${n}`);
   if (rules.length && !violations.length) lines.push("clean: no old examples left");
   return lines.join("\n") + "\n";
