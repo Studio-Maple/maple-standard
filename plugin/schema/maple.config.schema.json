@@ -41,6 +41,8 @@
         "nodeModulesDirs": { "type": "array", "items": { "type": "string", "format": "path" } },
         "envFiles": { "type": "array", "items": { "type": "string", "format": "path" } },
         "freshDepsCommand": { "type": "string", "minLength": 1 },
+        "landDeps": { "enum": ["auto", "link", "install"], "description": "How the land (_land) worktree gets deps. auto: real install in a pnpm workspace, else the node_modules link." },
+        "landInstallCommand": { "type": "string", "minLength": 1 },
         "preview": {
           "type": "object",
           "additionalProperties": false,

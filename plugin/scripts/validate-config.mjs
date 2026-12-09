@@ -193,7 +193,7 @@ export function validateConfig(config) {
     } else {
       checkNoExtraKeys(
         config.worktrees,
-        ["root", "namePattern", "nodeModulesDirs", "envFiles", "freshDepsCommand", "preview", "lock", "reap"],
+        ["root", "namePattern", "nodeModulesDirs", "envFiles", "freshDepsCommand", "landDeps", "landInstallCommand", "preview", "lock", "reap"],
         "worktrees",
         errors
       );
@@ -226,6 +226,10 @@ export function validateConfig(config) {
         errors.push("worktrees.envFiles: must be an array of path-shaped strings");
       if (config.worktrees.freshDepsCommand !== undefined && !isNonEmptyString(config.worktrees.freshDepsCommand))
         errors.push("worktrees.freshDepsCommand: must be a non-empty string");
+      if (config.worktrees.landDeps !== undefined && !["auto", "link", "install"].includes(config.worktrees.landDeps))
+        errors.push("worktrees.landDeps: must be \"auto\", \"link\" or \"install\"");
+      if (config.worktrees.landInstallCommand !== undefined && !isNonEmptyString(config.worktrees.landInstallCommand))
+        errors.push("worktrees.landInstallCommand: must be a non-empty string");
 
       if (config.worktrees.preview !== undefined) {
         const p = config.worktrees.preview;

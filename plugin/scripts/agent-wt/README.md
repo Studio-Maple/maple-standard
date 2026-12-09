@@ -65,6 +65,8 @@ one key set now); the subset these scripts read:
 | `worktrees.nodeModulesDirs` | `["."]` | start, preview, reap (unlink) |
 | `worktrees.envFiles` | `[]` | start, preview |
 | `worktrees.freshDepsCommand` | `"npm ci"` | start `--fresh-deps` |
+| `worktrees.landDeps` | `"auto"` | land: `auto` = real install in a pnpm workspace (pnpm rejects a linked node_modules), else link; `link` / `install` force it |
+| `worktrees.landInstallCommand` | `"pnpm install --frozen-lockfile --prefer-offline"` | land `_land` install |
 | `worktrees.preview.port` | `8080` | preview |
 | `worktrees.preview.workdir` | `"."` | preview |
 | `worktrees.preview.command` | `"npm run dev -- --port {port} --host 127.0.0.1"` | preview |

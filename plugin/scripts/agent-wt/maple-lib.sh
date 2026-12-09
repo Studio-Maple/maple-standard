@@ -302,6 +302,37 @@ maple_link_node_modules() {
   done < <(maple_cfg_array worktrees.nodeModulesDirs '.')
 }
 
+# Deps for the land (integration) worktree. A junction/symlink node_modules is fast but pnpm
+# REJECTS it in a workspace ("workspace hoist directory is not a real directory", then
+# ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH; Nekuda #T24), so the gate could never run there.
+# Mode (maple.config.json worktrees.landDeps):
+#   auto (default)  pnpm workspace (pnpm-workspace.yaml at the root) -> real install; else link
+#   link            always the junction (old behaviour)
+#   install         always a real install
+# Install command: worktrees.landInstallCommand, default
+# "pnpm install --frozen-lockfile --prefer-offline" (frozen: gate the lockfile as committed;
+# offline-first: the shared store makes it cheap). A failed install is fatal: no deps means
+# no honest gate, and the gate is never skipped.
+maple_land_deps_mode() { # <worktree> -> link|install
+  local wt="$1" mode
+  mode="$(maple_cfg worktrees.landDeps auto)"
+  case "$mode" in
+    link|install) printf '%s' "$mode" ;;
+    *) if [ -f "$wt/pnpm-workspace.yaml" ]; then printf install; else printf link; fi ;;
+  esac
+}
+
+maple_prepare_land_deps() { # <worktree>
+  local wt="$1" cmd
+  if [ "$(maple_land_deps_mode "$wt")" = install ]; then
+    cmd="$(maple_cfg worktrees.landInstallCommand 'pnpm install --frozen-lockfile --prefer-offline')"
+    maple_log "land worktree: real install instead of a node_modules link ($cmd)"
+    ( cd "$wt" && eval "$cmd" ) >&2 || maple_die "dependency install failed in the land worktree ($cmd). Nothing landed; the gate cannot run without deps. Fix it (or set worktrees.landInstallCommand) and re-run."
+  else
+    maple_link_node_modules "$wt"
+  fi
+}
+
 # maple.config.json worktrees.envFiles — gitignored env files (relative to
 # repo root) a worktree needs but doesn't get on checkout. Default: none —
 # projects with a dev server / build that needs local env vars should set

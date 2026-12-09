@@ -184,7 +184,7 @@ maple_q_integ_new() { # <base sha>
   fi
   mkdir -p "$MAPLE_WT_ROOT"
   git worktree add --detach "$MAPLE_Q_INTEG" "$1" >&2
-  maple_link_node_modules "$MAPLE_Q_INTEG"
+  maple_prepare_land_deps "$MAPLE_Q_INTEG"
   maple_link_env_files "$MAPLE_Q_INTEG"
   if [ -d "$MAPLE_Q_INTEG/.husky" ]; then
     ( cd "$MAPLE_Q_INTEG" && node "${CLAUDE_PLUGIN_ROOT:-$(dirname "${BASH_SOURCE[0]}")/../..}/scripts/prepush/install-hooks.mjs" --quiet ) \

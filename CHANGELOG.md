@@ -5,6 +5,12 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.36.1] - 2026-12-10
+
+Plugin v0.36.1: `/wt-land` works on pnpm workspaces (#T24).
+
+- **Land gate on pnpm workspaces (#T24).** `/wt-land` linked the main checkout's `node_modules` into `.worktrees/_land` by junction; pnpm rejects that in a workspace ("workspace hoist directory is not a real directory", then `ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH`), so every land failed at the gate. `maple_prepare_land_deps` (`maple-lib.sh`, called from `maple_q_integ_new`) now runs a real `pnpm install --frozen-lockfile --prefer-offline` in `_land` when `pnpm-workspace.yaml` exists; other projects keep the fast junction. New config `worktrees.landDeps` (`auto`|`link`|`install`) and `worktrees.landInstallCommand`. A failed install aborts the land; the gate is never skipped. Test: `land-deps.test.mjs`.
+
 ## [0.36.0] - 2026-12-09
 
 Plugin v0.36.0: owner waits must be real questions (#T22).
