@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { evaluate } from "../../hooks/guard.mjs";
-import { run as hookRun } from "../../hooks/tickets.mjs";
+import { questionOptions, run as hookRun } from "../../hooks/tickets.mjs";
 import { cachePath, mainRootFs } from "../tickets/lib.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -419,6 +419,53 @@ try {
     pre(r, "q7", ask(), { call: call(log), desk: deskOf });
     assert.deepEqual(log, []);
     assert.equal(eventsOf(r.root).at(-1).verdict, "old");
+  });
+
+  await t("question mirror options: mapping, (Recommended) suffix, truncation, dedupe, limits; only sent when health advertised owner_options", () => {
+    const opts = (...o) => ({ questions: [{ question: "Pick one?", options: o }] });
+    assert.deepEqual(questionOptions(opts({ label: "Postgres (Recommended)", description: "relational" }, { label: "SQLite" })), [{ label: "Postgres", description: "relational", recommended: true }, { label: "SQLite" }]);
+    assert.equal(questionOptions(opts({ label: "A", description: "d".repeat(500) }, { label: "B" }))[0].description.length, 300);
+    assert.deepEqual(questionOptions(opts({ label: "Same" }, { label: "same (Recommended)" }, { label: "Other" })).map((o) => o.label), ["Same", "Other"], "case-insensitive dedupe keeps the first");
+    assert.deepEqual(questionOptions(opts({ label: "A" }, { label: "B" }, { label: "C" }, { label: "D" }, { label: "E" })).map((o) => o.label), ["A", "B", "C", "D"], "at most 4");
+    assert.equal(questionOptions(opts({ label: "Only (Recommended)" })), undefined, "fewer than 2 entries -> no options");
+    assert.equal(questionOptions(opts({ label: "x".repeat(61) }, { label: "ok" })), undefined, "an over-long label is dropped, leaving fewer than 2");
+    assert.equal(questionOptions({ question: "no options" }), undefined);
+    const r = repo(CFG);
+    const log = [];
+    hookRun({ cwd: r.root, session_id: "o1", hook_event_name: "SessionStart" }, { call: call(log, "ok", { app: "D", owner_queue: 1, owner_options: 1 }), desk: deskOf });
+    assert.equal(cacheOf(r.root, "o1").desk.ownerOptions, true);
+    seedCache(r, "o1", { ...cacheOf(r.root, "o1"), ticket: { task_ref: "#T5" } });
+    log.length = 0;
+    pre(r, "o1", { questions: [{ question: "DB?", options: [{ label: "A (Recommended)", description: "a" }, { label: "B" }] }] }, { call: call(log), desk: deskOf });
+    assert.deepEqual(log[0].payload.options, [{ label: "A", description: "a", recommended: true }, { label: "B" }]);
+    // a desk without owner_options never gets them
+    hookRun({ cwd: r.root, session_id: "o2", hook_event_name: "SessionStart" }, { call: call(log, "ok", { app: "D", owner_queue: 1 }), desk: deskOf });
+    assert.equal(cacheOf(r.root, "o2").desk.ownerOptions, false);
+    seedCache(r, "o2", { ...cacheOf(r.root, "o2"), ticket: { task_ref: "#T5" } });
+    log.length = 0;
+    pre(r, "o2", ask(), { call: call(log), desk: deskOf });
+    assert.equal("options" in log[0].payload, false);
+  });
+
+  await t("question mirror options: a 400 retries once without options (same hard cap); a 400 without options is not retried", () => {
+    const r = repo(CFG);
+    hookRun({ cwd: r.root, session_id: "o3", hook_event_name: "SessionStart" }, { call: call([], "ok", { app: "D", owner_queue: 1, owner_options: 1 }), desk: deskOf });
+    seedCache(r, "o3", { ...cacheOf(r.root, "o3"), ticket: { task_ref: "#T5" } });
+    const seen = [];
+    const flaky = (target, method, path, payload, o) => { seen.push({ payload, o }); return payload.options ? { kind: "http", status: 400, body: { error: "secret_in_detail" } } : { kind: "ok", status: 200, body: {} }; };
+    pre(r, "o3", ask(), { call: flaky, desk: deskOf });
+    assert.equal(seen.length, 2);
+    assert.ok(seen[0].payload.options && !("options" in seen[1].payload));
+    assert.ok(seen[1].o.hardMs <= 1500 && seen[1].o.timeoutMs <= 1000);
+    assert.equal(eventsOf(r.root).filter((e) => e.kind === "owner-wait").at(-1).verdict, "waiting");
+    seen.length = 0;
+    const always400 = (target, method, path, payload, o) => { seen.push(payload); return { kind: "http", status: 400, body: {} }; };
+    pre(r, "o3", ask(), { call: always400, desk: deskOf });
+    assert.equal(seen.length, 2, "the retry happens once, then fail open");
+    assert.equal(eventsOf(r.root).filter((e) => e.kind === "owner-wait").at(-1).verdict, "http");
+    seen.length = 0;
+    pre(r, "o3", { questions: [{ question: "one option", options: [{ label: "A" }] }] }, { call: always400, desk: deskOf });
+    assert.equal(seen.length, 1, "no options sent -> a 400 is not retried");
   });
 
   await t("question mirror: no ticket, other tools, off or unconfigured = no desk call at all", () => {

@@ -10,7 +10,7 @@
 //                 progress heartbeat (D097): a held ticket with no /ticket log for maplework.heartbeatMinutes (default 50)
 //                 -> a nudge, at most once per 10 min. Local cache only, never the network.
 //   PreToolUse / PostToolUse on AskUserQuestion
-//                 owner-question mirror (D097): wait / unwait on the desk, tight timeout, fail open, question text only.
+//                 owner-question mirror (D097): wait / unwait on the desk, tight timeout, fail open; the question text, plus its cleaned options when the desk advertises owner_options.
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { callDesk, loadTickets, logEvent, readCache, resolveDesk, writeCache } from "../scripts/tickets/lib.mjs";
@@ -21,6 +21,8 @@ export const NUDGE_THROTTLE_MS = 10 * 60000;
 export const MIRROR_TIMEOUT_MS = 1000; // desk request
 export const MIRROR_HARD_MS = 1500; // whole call, secret-wrapper start included: the question is never held longer
 export const QUESTION_MAX = 192;
+export const OPTION_LABEL_MAX = 60;
+export const OPTION_DESC_MAX = 300;
 export const LOG_REASON = 'Log what you did on your ticket: /ticket log "..."';
 
 const refOf = (t) => `#${String(t.task_ref).replace(/^#/, "")}`;
@@ -30,6 +32,29 @@ export function questionText(toolInput) {
   const q = Array.isArray(toolInput?.questions) ? toolInput.questions[0] : null;
   const text = typeof q?.question === "string" ? q.question : typeof toolInput?.question === "string" ? toolInput.question : "";
   return text.replace(/\s+/g, " ").trim().slice(0, QUESTION_MAX);
+}
+
+/**
+ * The first question's options for the desk (only sent when health advertised `owner_options: 1`): [{label, description?, recommended?}].
+ * A trailing " (Recommended)" is stripped from the label and sets recommended: true. Labels 1-60 chars, unique ignoring case;
+ * description truncated to 300; at most 4 entries; fewer than 2 valid entries -> undefined (no options sent).
+ */
+export function questionOptions(toolInput) {
+  const q = Array.isArray(toolInput?.questions) ? toolInput.questions[0] : null;
+  if (!Array.isArray(q?.options)) return undefined;
+  const out = [], seen = new Set();
+  for (const o of q.options) {
+    let label = typeof o === "string" ? o : typeof o?.label === "string" ? o.label : "";
+    label = label.replace(/\s+/g, " ").trim();
+    const recommended = /\s*\(recommended\)$/i.test(label);
+    if (recommended) label = label.replace(/\s*\(recommended\)$/i, "").trim();
+    if (!label || label.length > OPTION_LABEL_MAX || seen.has(label.toLowerCase())) continue;
+    seen.add(label.toLowerCase());
+    const description = typeof o?.description === "string" ? o.description.replace(/\s+/g, " ").trim().slice(0, OPTION_DESC_MAX) : "";
+    out.push({ label, ...(description ? { description } : {}), ...(recommended ? { recommended: true } : {}) });
+    if (out.length === 4) break;
+  }
+  return out.length >= 2 ? out : undefined;
 }
 
 /** Heartbeat. Returns the nudge text (and stamps lastNudgeAt) when the held ticket is overdue and not nudged in the last 10 min. */
@@ -74,7 +99,7 @@ export function run(input, deps = {}) {
     if (r.kind === "old") return problem("old", `the desk at ${desk.apiUrl} does not know tickets yet (restart it on newer code)`);
     if (r.kind === "no-credential") return problem("no-credential", `credential "${cfg.tokenRef}" is not stored`);
     if (r.kind !== "ok") return problem("down", `the desk at ${desk.apiUrl} is not reachable`);
-    writeCache(cfg.main, sessionId, { ...cache, desk: { up: true, apiUrl: desk.apiUrl, app: r.body?.app ?? null, ownerQueue: Number(r.body?.owner_queue) === 1, checkedAt: now.toISOString() } }, now);
+    writeCache(cfg.main, sessionId, { ...cache, desk: { up: true, apiUrl: desk.apiUrl, app: r.body?.app ?? null, ownerQueue: Number(r.body?.owner_queue) === 1, ownerOptions: Number(r.body?.owner_options) === 1, checkedAt: now.toISOString() } }, now);
     ev("session-start", { desk: "up", app: r.body?.app ?? null });
     const held = cache.ticket?.task_ref ? ` This session already holds ${cache.ticket.task_ref}.` : "";
     const ctx = `Session tickets (${cfg.mode} mode): the desk${r.body?.app ? ` for ${r.body.app}` : ""} at ${desk.apiUrl} is up.${held} Bind a ticket before changing anything: /ticket T### or /ticket new "title". Switch tickets when you move to another task; log what you did with /ticket log "...".`;
@@ -88,7 +113,15 @@ export function run(input, deps = {}) {
     let verdict = "no-desk";
     if (desk && cache.desk?.up === true && cache.desk.ownerQueue === false) verdict = "old"; // health said: no owner_queue capability
     else if (desk) {
-      const r = call({ apiUrl: desk.apiUrl, tokenRef: cfg.tokenRef }, "POST", "/v1/tickets/wait", { session_id: sessionId, text, kind: "question" }, { timeoutMs: MIRROR_TIMEOUT_MS, hardMs: MIRROR_HARD_MS });
+      const target = { apiUrl: desk.apiUrl, tokenRef: cfg.tokenRef };
+      const started = Date.now();
+      const options = cache.desk?.ownerOptions === true ? questionOptions(input.tool_input) : undefined; // never to a desk that did not advertise owner_options
+      const body = { session_id: sessionId, text, kind: "question" };
+      let r = call(target, "POST", "/v1/tickets/wait", options ? { ...body, options } : body, { timeoutMs: MIRROR_TIMEOUT_MS, hardMs: MIRROR_HARD_MS });
+      if (options && r.kind === "http" && r.status === 400) { // e.g. secret_in_detail: retry once without options, inside the same 1.5 s cap
+        const left = MIRROR_HARD_MS - (Date.now() - started);
+        r = left > 100 ? call(target, "POST", "/v1/tickets/wait", body, { timeoutMs: Math.min(MIRROR_TIMEOUT_MS, left), hardMs: left }) : r;
+      }
       verdict = r.kind === "ok" ? "waiting" : r.kind;
     }
     writeCache(cfg.main, sessionId, { ...cache, ownerWait: verdict }, now);

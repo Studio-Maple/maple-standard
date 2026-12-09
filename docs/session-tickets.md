@@ -81,7 +81,8 @@ Hook entries on `AskUserQuestion` only. Desk routes (snake_case JSON, write toke
 - Skipped without a call when the session holds no ticket, or when SessionStart's health answer lacked `owner_queue: 1` (older desk).
 - Hard cap 1.5 s for the whole call (secret wrapper start included); any 4xx / 5xx / timeout / network error fails open.
   Events `owner-wait` and `owner-unwait` carry a `verdict` (`waiting`, `cleared`, `old`, `down`, `http`, `no-desk`, `no-credential`).
-- Never sent: the answers or options. Only the question text.
+- Options (when SessionStart's health answer had `owner_options: 1`, cached as `ownerOptions`): `options: [{label, description?, recommended?}]` from the first question's options. A trailing " (Recommended)" is stripped from the label and sets `recommended: true`; labels 1-60 chars, unique ignoring case; description truncated to 300; 2-4 entries, and fewer than 2 valid ones means no `options`. A desk that did not advertise `owner_options` never receives them. On a 400 (e.g. `secret_in_detail`) the wait is retried once without options inside the same 1.5 s cap, then fails open as before.
+- Never sent: the answers. Only the question text and its option labels/descriptions.
 
 ## Events
 
