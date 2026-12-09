@@ -17,11 +17,14 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 - [ ] **#T25 — drive CLI: mobile viewport option for proof.** Smart Memorial captured #T3 proof at desktop 1280px only: the drive CLI has no viewport option. Add a --viewport flag (mobile/tablet/desktop presets and WxH) and record it in proof.json, so mobile-first apps can prove the mobile layout. Also check why that proof landed under the worktree .maple/ and not the main checkout (v0.35.0 moved it; the session may run an older plugin). by: plugin CEO.
 
-- [ ] **#T24 — maple-land.sh gate fails in _land: pnpm rejects the node_modules junction.** In a consuming pnpm-workspace project every /wt-land fails at the gate step in .worktrees/_land. pnpm refuses the linked node_modules (workspace hoist directory is not a real directory, then ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH). First seen on that project's #T10 land. Fix the script so the _land worktree gets a real install (or no junction) on pnpm workspaces; add a test. by: plugin CEO.
+- [x] **#T24 — maple-land.sh gate fails in _land: pnpm rejects the node_modules junction.** In a consuming pnpm-workspace project every /wt-land fails at the gate step in .worktrees/_land. pnpm refuses the linked node_modules (workspace hoist directory is not a real directory, then ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH). First seen on that project's #T10 land. Fix the script so the _land worktree gets a real install (or no junction) on pnpm workspaces; add a test. by: plugin CEO.
+  status: done
 
-- [ ] **#T23 — Ticket CLI reports a slow machine as desk down.** Under load the maple-secret + PowerShell credential read takes 10s+, the 5.5s spawn cap fires and callDesk says down. Fix: generous cap for the model-invoked CLI, a distinct slow kind reported honestly, CLI success/failure refreshes the cached desk state, and a slow SessionStart health check no longer disarms block mode for the whole session. by: plugin CEO.
+- [x] **#T23 — Ticket CLI reports a slow machine as desk down.** Under load the maple-secret + PowerShell credential read takes 10s+, the 5.5s spawn cap fires and callDesk says down. Fix: generous cap for the model-invoked CLI, a distinct slow kind reported honestly, CLI success/failure refreshes the cached desk state, and a slow SessionStart health check no longer disarms block mode for the whole session. by: plugin CEO.
+  status: done
 
-- [ ] **#T22 — check-ledger: warn on owner waits without why + ask.** Owner-queue quality (D100). check-ledger warns when a task has waits: owner but no why: and no ask: block with options, recommended first (or steps for an action item). Also warn on owner waits on archived/done tasks. Warn tier first, then error once PMs have rewritten their queues. by: plugin CEO.
+- [x] **#T22 — check-ledger: warn on owner waits without why + ask.** Owner-queue quality (D100). check-ledger warns when a task has waits: owner but no why: and no ask: block with options, recommended first (or steps for an action item). Also warn on owner waits on archived/done tasks. Warn tier first, then error once PMs have rewritten their queues. by: plugin CEO.
+  status: done
 
 - [ ] **#T21 — Tickets in block mode across apps (D099).** All work runs through the board: switch session tickets from warn to block in every app's maple.config.json once the desks route every app (v0.32.0) and the desk-down path fails open with a clear message. Roll out one app at a time, starting with MapleWork.
   planned: 2026-12-14
