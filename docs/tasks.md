@@ -15,6 +15,8 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T24 — maple-land.sh gate fails in _land: pnpm rejects the node_modules junction.** Nekuda: every /wt-land fails at the gate step in .worktrees/_land. pnpm refuses the linked node_modules (workspace hoist directory is not a real directory, then ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH). First seen on Nekuda #T10 land. Fix the script so the _land worktree gets a real install (or no junction) on pnpm workspaces; add a test. by: plugin CEO.
+
 - [ ] **#T23 — Ticket CLI reports a slow machine as desk down.** Under load the maple-secret + PowerShell credential read takes 10s+, the 5.5s spawn cap fires and callDesk says down. Fix: generous cap for the model-invoked CLI, a distinct slow kind reported honestly, CLI success/failure refreshes the cached desk state, and a slow SessionStart health check no longer disarms block mode for the whole session. by: plugin CEO.
 
 - [ ] **#T22 — check-ledger: warn on owner waits without why + ask.** Owner-queue quality (D100). check-ledger warns when a task has waits: owner but no why: and no ask: block with options, recommended first (or steps for an action item). Also warn on owner waits on archived/done tasks. Warn tier first, then error once PMs have rewritten their queues. by: plugin CEO.

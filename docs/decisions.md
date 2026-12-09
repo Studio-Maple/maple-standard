@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D103 | 2026-12-09 | Board shape: projects and goals for the human, task detail for agents
+Owner call 2026-12-09. Projects and goals are abstract and clear for a human: what and why, no implementation. Sub-tasks may be more specific but their title stays simple and human-readable; agent detail (scope, files, done-proof) lives in the task description. The human manages at project/goal level; agents are held to the scoped task each time. Affects: MapleWork board model, task.mjs/check-ledger, D100.
+
 ## D100 | 2026-12-09 | Work loop: sessions must work through MapleWork, MapleWork must push sessions
 Owner call 2026-12-09. The software-factory loop has two enforced halves. (1) Session to board: a session cannot do work without a bound board ticket (tickets block mode, #T21), in every app. (2) Board to session: MapleWork pings a session to pull its next runnable task and pushes it forward (work nudge, MapleWork #T982), not a cache-only ok ping. Both by mechanism (hook, desk scheduler), not by instruction. Affects: docs/session-tickets.md, #T21, MapleWork #T982, D102.
 
