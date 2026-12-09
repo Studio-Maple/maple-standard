@@ -27,7 +27,7 @@ values live only here. State folder override: `--dir` or `MAPLE_BOOT_DIR`.
   `--dry-run` starts and writes nothing.
 - `boot-check.mjs`: prints `NOTIFY <bootAt>` once and sets `notified:true` while a marker with `notified:false` exists, else `OK`.
   A scheduled Claude Desktop task calls it and sends the PM resume notices.
-- `install-boot-task.mjs [--uninstall] [--dry-run]`: registers Task Scheduler job `MapleBootResume` (at logon of the current user,
+- `install-boot-task.mjs [--uninstall] [--dry-run]`: registers Task Scheduler job `MapleBootResume` through PowerShell `Register-ScheduledTask` (`schtasks /SC ONLOGON` needs admin; this does not) (at logon of the current user,
   30 s delay, hidden via `conhost --headless`). Strict args: `--help` exits 0, an unknown flag exits 2. Run it from the main
   checkout, not a worktree (it refuses).
 

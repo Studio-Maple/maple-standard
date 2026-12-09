@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildArgs } from "../boot/install-boot-task.mjs";
+import { buildScript } from "../boot/install-boot-task.mjs";
 import { check } from "../boot/boot-check.mjs";
 import { run } from "../boot/boot-resume.mjs";
 import { TASK_NAME } from "../boot/lib.mjs";
@@ -119,11 +119,13 @@ try {
     assert.equal(node("install-boot-task.mjs", ["positional"]).status, 2);
     const dry = node("install-boot-task.mjs", ["--dry-run"]);
     assert.equal(dry.status, 0);
-    assert.match(dry.stdout, new RegExp(`schtasks /Create /TN ${TASK_NAME} /SC ONLOGON .*boot-resume\\.mjs`));
+    assert.match(dry.stdout, /New-ScheduledTaskTrigger -AtLogOn/);
+    assert.match(dry.stdout, /boot-resume.mjs/);
+    assert.match(dry.stdout, new RegExp(`Register-ScheduledTask -TaskName ${TASK_NAME} `));
     const un = node("install-boot-task.mjs", ["--uninstall", "--dry-run"]);
-    assert.match(un.stdout, new RegExp(`schtasks /Delete /TN ${TASK_NAME} /F`));
-    assert.deepEqual(buildArgs(true), ["/Delete", "/TN", TASK_NAME, "/F"]);
-    assert.equal(buildArgs(false)[buildArgs(false).indexOf("/SC") + 1], "ONLOGON");
+    assert.match(un.stdout, new RegExp(`Unregister-ScheduledTask -TaskName ${TASK_NAME}`));
+    assert.match(buildScript(true), /^Unregister-ScheduledTask/);
+    assert.match(buildScript(false, "C:/it's/x.mjs", "C:/n/node.exe"), /it''s/, "single quotes are escaped for PowerShell");
   });
 } finally {
   rmSync(tmp, { recursive: true, force: true });

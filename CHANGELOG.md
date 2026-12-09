@@ -11,7 +11,7 @@ Plugin v0.29.0 (D097): ticket progress heartbeat, owner-question mirror, boot re
 
 - **Heartbeat.** A session holding a ticket with no `/ticket log` for `maplework.heartbeatMinutes` (default 50) is nudged on PostToolUse and UserPromptSubmit, at most once per 10 min. Local cache only (`lastLogAt`, `lastNudgeAt`); `/ticket show` prefers the desk's `last_log_at`. New config key in the schema and `validate-config.mjs`.
 - **Owner-question mirror.** `AskUserQuestion` posts the first question (192 chars, no answers) to the desk `POST /v1/tickets/wait` before it runs and `POST /v1/tickets/unwait` after; 1.5 s hard cap, fails open on any error or an older desk, one event each. hooks.json gains a PostToolUse entry (all tools) and an `AskUserQuestion` PreToolUse entry.
-- **Boot resume.** `plugin/scripts/boot/`: `boot-resume.mjs` (start listed bridges not already running, write the boot marker), `boot-check.mjs` (`NOTIFY <bootAt>` once, else `OK`), `install-boot-task.mjs` (logon task `MapleBootResume`). Doc: `docs/boot-resume.md`.
+- **Boot resume.** `plugin/scripts/boot/`: `boot-resume.mjs` (start listed bridges not already running, write the boot marker), `boot-check.mjs` (`NOTIFY <bootAt>` once, else `OK`), `install-boot-task.mjs` (logon task `MapleBootResume`, registered through PowerShell `Register-ScheduledTask`: `schtasks /SC ONLOGON` is refused without admin). Doc: `docs/boot-resume.md`.
 - **Tests.** `tickets.test.mjs` (heartbeat threshold, throttle, mirror success / 404 / timeout), new `boot.test.mjs`; the hooks.json wiring assertions were updated for the new entries.
 
 ## [0.28.4] - 2026-12-09
