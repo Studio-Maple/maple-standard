@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D097 | 2026-12-09 | Owner queue, auto-resume on boot, 50-min task heartbeat
+Owner, 2026-12-09. (1) Owner questions and owner actions go to one board queue: the task gets waits: owner, and the session moves on. (2) After a reboot, desks and bridges start and PMs get a resume notice automatically. (3) Owner to-dos (tokens, approvals, restarts) live on the board with name and command. (4) A session holding a running ticket must log progress every 50 min, or it is nudged and the board marks it stale.
+
 ## D096 | 2026-12-08 | Ledger flow rule: every open task is scheduled and names what it waits on
 Owner rule, 2026-12-09. Every open task carries planned: YYYY-MM-DD, and a waiting task names its trigger (depends: #T### or waits: owner|session|event). It is enforced at write time by task.mjs, check-ledger.mjs, the ledger-guard hook and an intent-repo pre-commit hook. #T944, doc: [[ledger-flow]].
 
