@@ -30,8 +30,11 @@ function newer(a, b) {
   for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
   return false;
 }
-// Compare real paths (8.3 short names, symlinks, case) so a differently spelled cache dir still counts as the same one.
-const norm = (p) => { let r = resolve(p); try { r = realpathSync.native(r); } catch { /* not on disk: compare as spelled */ } return r.replace(/[\\/]+$/, "").toLowerCase(); };
+// Same directory? The cheap spelled-path compare first; only when it differs, compare real paths (8.3 short names, symlinks, case),
+// so the common case costs no filesystem calls.
+const spelled = (p) => resolve(p).replace(/[\\/]+$/, "").toLowerCase();
+const real = (p) => { try { return realpathSync.native(resolve(p)).replace(/[\\/]+$/, "").toLowerCase(); } catch { return spelled(p); } };
+const same = (a, b) => spelled(a) === spelled(b) || real(a) === real(b);
 
 /** Newest installed root for this plugin, or null (use own root). Never throws. */
 export function newestRoot(env = process.env, ownRoot = OWN_ROOT) {
@@ -42,7 +45,7 @@ export function newestRoot(env = process.env, ownRoot = OWN_ROOT) {
     let best = null;
     for (const e of entries) {
       if (!e || typeof e.installPath !== "string" || !existsSync(e.installPath)) continue;
-      if (norm(dirname(e.installPath)) !== norm(dirname(ownRoot))) continue; // not a sibling cache copy: leave dev checkouts alone
+      if (!same(dirname(e.installPath), dirname(ownRoot))) continue; // not a sibling cache copy: leave dev checkouts alone
       if (!best || newer(e.version, best.version)) best = e;
     }
     return best ? resolve(best.installPath) : null;
@@ -55,7 +58,7 @@ async function main() {
   const [rel, ...rest] = process.argv.slice(2);
   if (!rel) { process.stderr.write("run-latest: usage: run-latest.mjs <hooks|scripts>/<file>.mjs [args...]\n"); return 2; }
   const newest = newestRoot();
-  const roots = newest && norm(newest) !== norm(OWN_ROOT) ? [newest, OWN_ROOT] : [OWN_ROOT];
+  const roots = newest && !same(newest, OWN_ROOT) ? [newest, OWN_ROOT] : [OWN_ROOT];
   for (let i = 0; i < roots.length; i++) {
     const root = roots[i];
     const target = resolve(root, rel);
