@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D100 | 2026-12-09 | Work loop: sessions must work through MapleWork, MapleWork must push sessions
+Owner call 2026-12-09. The software-factory loop has two enforced halves. (1) Session to board: a session cannot do work without a bound board ticket (tickets block mode, #T21), in every app. (2) Board to session: MapleWork pings a session to pull its next runnable task and pushes it forward (work nudge, MapleWork #T982), not a cache-only ok ping. Both by mechanism (hook, desk scheduler), not by instruction. Affects: docs/session-tickets.md, #T21, MapleWork #T982, D102.
+
 ## D099 | 2026-12-09 | Board-run work: lint-from-corrections, app driver, enforced tickets
 Owner 2026-12-09 (from the Lauren Tan SpaceXSI talk): priority 1 is turning every repeated agent correction into a lint rule whose message says the fix, plus cleanup of old examples; priority 2 is a reusable per-app driver CLI that produces proof (snapshot, screenshot) for board verification, with a feature map grown along the way. All work runs through the board with tickets in block mode.
 
