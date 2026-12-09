@@ -63,8 +63,10 @@ export async function check(ctx) {
       return {
         deny:
           "BLOCKED (cwd-guard): package-manager commands must anchor their own directory — the shell cwd persists across " +
-          "calls (parallel calls included) and may not be where you think. Re-issue as `cd <absolute path> && " +
-          ctx.command.slice(0, 60).trim() + " …`.",
+          "calls (parallel calls included) and may not be where you think. Re-issue with the directory as a flag: " +
+          "`pnpm --dir <absolute path> …` / `npm --prefix <absolute path> …` / `yarn --cwd <absolute path> …`. " +
+          "(A leading `cd <dir> &&` that equals the current directory is stripped by Claude Code before this hook sees it, " +
+          "so it does not count as an anchor.)",
       };
     }
     const g = gitInfo(seg);
