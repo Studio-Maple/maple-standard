@@ -5,6 +5,14 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.28.4] - 2026-12-09
+
+Plugin v0.28.4: `write-scope-guard` allows a config-declared intent ledger location.
+
+- **Fixed.** A session hand-editing `<intentRepo>/<intentFolder>/tasks.md` got a write-scope warning when the intent repo came from `maple.config.json` `docs.intentRepo` (v0.28.3) rather than `.maplelens/desk.json`. The guard now resolves the location through the shared `resolveIntent` helper (no second parser) and allows exactly `<intentRepo>/<intentFolder>/` when `intentFolder` is set, else the whole `intentRepo`. A sibling folder in the same intent repo stays blocked; `..` and symlink escapes are still caught (resolved absolute paths, case-insensitive on Windows).
+- **Unchanged.** A desk-declared `intentRepo` is still allowed whole, by the guard's own desk parse (not switched to the helper: a not-yet-existing folder could change which directory gets allowed, the v0.28.2 revert). Desk wins over config as everywhere else. An absolute `docs.intentRepo` / `docs.intentFolder` no longer widens to the repo root through the generic absolute-`docs.*` rule. `ledger-guard` (D096) is untouched and still sees these writes.
+- **Tests.** `write-scope-guard.json`: config intent with folder (folder allowed, sibling folder, repo top level, `..` escape blocked), no folder (whole repo), relative repo, desk wins over config; desk-only and no-intent cases unchanged. Doc: `docs/ledger-flow.md`.
+
 ## [0.28.3] - 2026-12-09
 
 Plugin v0.28.3: one intent-ledger resolution order for every ledger consumer, including apps that run no desk.

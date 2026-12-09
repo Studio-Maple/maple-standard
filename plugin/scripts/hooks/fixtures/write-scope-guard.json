@@ -372,5 +372,187 @@
         "expect": "deny"
       }
     ]
+  },
+  {
+    "setup": {
+      "isolateTemp": true,
+      "git": true,
+      "config": {
+        "hooks": {
+          "writeGuard": "deny"
+        },
+        "docs": {
+          "intentRepo": "{ROOT}-intent3",
+          "intentFolder": "app-a"
+        }
+      }
+    },
+    "cases": [
+      {
+        "name": "config intent + folder: ledger file in the folder allowed (folder not yet created)",
+        "tool": "Write",
+        "input": {
+          "file_path": "{ROOT}-intent3/app-a/tasks.md"
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "config intent + folder: nested file in the folder allowed",
+        "tool": "Write",
+        "input": {
+          "file_path": "{ROOT}-intent3/app-a/sub/x.md"
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "config intent + folder: sibling folder in the same intent repo blocked",
+        "tool": "Write",
+        "input": {
+          "file_path": "{ROOT}-intent3/app-b/tasks.md"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "config intent + folder: intent repo top level blocked",
+        "tool": "Write",
+        "input": {
+          "file_path": "{ROOT}-intent3/tasks.md"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "config intent + folder: .. escape to sibling folder blocked",
+        "tool": "Write",
+        "input": {
+          "file_path": "{ROOT}-intent3/app-a/../app-b/tasks.md"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "config intent + folder: unrelated sibling blocked",
+        "tool": "Write",
+        "input": {
+          "file_path": "{ROOT}-other/x.md"
+        },
+        "expect": "deny"
+      }
+    ]
+  },
+  {
+    "setup": {
+      "isolateTemp": true,
+      "git": true,
+      "config": {
+        "hooks": {
+          "writeGuard": "deny"
+        },
+        "docs": {
+          "intentRepo": "{ROOT}-intent4"
+        }
+      }
+    },
+    "cases": [
+      {
+        "name": "config intent, no folder: whole intent repo allowed",
+        "tool": "Write",
+        "input": {
+          "file_path": "{ROOT}-intent4/tasks.md"
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "config intent, no folder: other folder in the intent repo allowed",
+        "tool": "Write",
+        "input": {
+          "file_path": "{ROOT}-intent4/app-b/x.md"
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "config intent, no folder: .. escape to a sibling blocked",
+        "tool": "Write",
+        "input": {
+          "file_path": "{ROOT}-intent4/../zz-other/x.md"
+        },
+        "expect": "deny"
+      },
+      {
+        "name": "config intent, no folder: unrelated sibling blocked",
+        "tool": "Write",
+        "input": {
+          "file_path": "{ROOT}-other/x.md"
+        },
+        "expect": "deny"
+      }
+    ]
+  },
+  {
+    "setup": {
+      "isolateTemp": true,
+      "git": true,
+      "config": {
+        "hooks": {
+          "writeGuard": "deny"
+        },
+        "docs": {
+          "intentRepo": "../intent-rel",
+          "intentFolder": "app-a"
+        }
+      }
+    },
+    "cases": [
+      {
+        "name": "config intent, relative repo: resolves against the project root",
+        "tool": "Write",
+        "input": {
+          "file_path": "{ROOT}/../intent-rel/app-a/tasks.md"
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "config intent, relative repo: sibling folder blocked",
+        "tool": "Write",
+        "input": {
+          "file_path": "{ROOT}/../intent-rel/app-b/tasks.md"
+        },
+        "expect": "deny"
+      }
+    ]
+  },
+  {
+    "setup": {
+      "isolateTemp": true,
+      "git": true,
+      "config": {
+        "hooks": {
+          "writeGuard": "deny"
+        },
+        "docs": {
+          "intentRepo": "{ROOT}-intent5",
+          "intentFolder": "app-a"
+        }
+      },
+      "files": {
+        ".maplelens/desk.json": "{\"intentRepo\":\"{ROOT}-intent6\"}"
+      }
+    },
+    "cases": [
+      {
+        "name": "desk wins over config: desk intent repo still allowed whole",
+        "tool": "Write",
+        "input": {
+          "file_path": "{ROOT}-intent6/other/x.md"
+        },
+        "expect": "allow"
+      },
+      {
+        "name": "desk wins over config: config intent location not allowed on top",
+        "tool": "Write",
+        "input": {
+          "file_path": "{ROOT}-intent5/app-a/tasks.md"
+        },
+        "expect": "deny"
+      }
+    ]
   }
 ]

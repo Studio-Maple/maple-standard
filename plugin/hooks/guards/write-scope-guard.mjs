@@ -5,7 +5,7 @@
 // Allowed: the repo root of the session's cwd — the parent of git's COMMON dir, so every worktree of the
 // repo (<repo>/.worktrees/*, <repo>/.claude/worktrees/*) counts — the OS temp dirs (the scratchpad lives
 // there), ~/.claude (memory, settings), and maple.config.json `hooks.writeAllow` entries (absolute, or
-// relative to the config's directory). A cwd outside any git repo has nothing to protect: allow.
+// relative to the config's directory), and a maple.config.json docs.intentRepo[/docs.intentFolder] (only that folder). A cwd outside any git repo has nothing to protect: allow.
 //
 // No git subprocess: the repo root is found by walking up to `.git` (a directory = main checkout; a file
 // `gitdir: <common>/.git/worktrees/<n>` = linked worktree) and cached per cwd. Paths are compared after
@@ -16,6 +16,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import process from "node:process";
 import { isAbsPath, normPath } from "./shell.mjs";
+import { resolveIntent } from "../../scripts/docs/lib/intent.mjs";
 
 const WIN = process.platform === "win32";
 const rootCache = new Map();
@@ -67,12 +68,22 @@ function declaredDirs(conf, root) {
   const out = [];
   const add = (p, isDir) => { try { const d = isDir || (existsSync(p) && statSync(p).isDirectory()) ? p : dirname(p); out.push(d, repoRootOf(d) ?? d); } catch { /* skip */ } };
   const docs = conf?.cfg?.docs;
-  if (docs && typeof docs === "object") for (const v of Object.values(docs)) if (typeof v === "string" && isAbsPath(v)) add(normPath(v));
+  // intentRepo / intentFolder are handled narrowly by configIntentDir (just the ledger folder, not its repo root).
+  if (docs && typeof docs === "object") for (const [k, v] of Object.entries(docs)) if (k !== "intentRepo" && k !== "intentFolder" && typeof v === "string" && isAbsPath(v)) add(normPath(v));
   try {
     const desk = JSON.parse(readFileSync(join(conf?.root ?? root, ".maplelens", "desk.json"), "utf8"));
     if (typeof desk.intentRepo === "string" && desk.intentRepo) add(resolve(conf?.root ?? root, desk.intentRepo), true);
   } catch { /* no desk config */ }
   return out;
+}
+
+/** The config-declared intent ledger location (<intentRepo>[/<intentFolder>]) via the shared helper, or null. A desk.json
+ *  intent is handled by declaredDirs (whole repo, as before). The dir is allowed as resolved, never widened to a repo root. */
+function configIntentDir(conf, root) {
+  try {
+    const intent = resolveIntent(conf?.root ?? root); // desk first, as everywhere else
+    return intent && intent.source === "config" ? intent.dir : null;
+  } catch { return null; }
 }
 
 function allowedRoots(root, ctx) {
@@ -84,6 +95,8 @@ function allowedRoots(root, ctx) {
   const extra = conf?.cfg?.hooks?.writeAllow;
   if (Array.isArray(extra)) for (const e of extra) if (typeof e === "string" && e) roots.push(isAbsPath(e) ? e : resolve(base, e));
   for (const d of declaredDirs(conf, root)) roots.push(d);
+  const intentDir = configIntentDir(conf, root);
+  if (intentDir) roots.push(intentDir);
   return roots.filter(Boolean).flatMap((r) => { const rp = realish(r); return rp === r ? [key(r)] : [key(r), key(rp)]; });
 }
 
