@@ -1,0 +1,12 @@
+[
+  {
+    "name": "no-blanket-eslint-disable",
+    "type": "gate",
+    "file": "scripts/rules/no-blanket-eslint-disable.mjs"
+  },
+  {
+    "name": "no-service-role-in-src",
+    "type": "gate",
+    "file": "scripts/rules/no-service-role-in-src.mjs"
+  }
+]

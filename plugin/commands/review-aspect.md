@@ -43,6 +43,8 @@ Review the current changes (or staged work) with focus on the aspect described a
    - File:line references throughout
    - No fluff — the user reads the diff themselves
 
+5. **Repeat findings become rules (D099).** If a finding is one this project has corrected before (same fix twice: check `node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/corrections/log.mjs --list true --kind review` and the reviewers' own memory of earlier rounds), log it as a candidate rather than only fixing it: `... scripts/corrections/log.mjs --kind review --problem "<finding>" --example "<bad code>" --fix "<one-line fix>"`. Mention the logged id in the summary. Never build the rule here.
+
 ## Notes
 
 - Keep the response focused on findings — no preamble.

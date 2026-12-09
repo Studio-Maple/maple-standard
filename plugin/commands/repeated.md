@@ -24,6 +24,7 @@ Do exactly this, in order:
    - how to prove it: red on the bad case, green on the fixed case
 4. **Log the suggestion** with the helper (never hand-edit the JSONL):
    `node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/corrections/log.mjs --kind repeated --session "${CLAUDE_SESSION_ID}" --problem "<problem>" --suggested "<type; tier; location; assertion; proof>"`
+   If the owner has the exact bad example and a one-line fix at hand, log it as `--kind candidate --example "..." --fix "..."` instead; `docs/correction-to-lint.md` turns candidates into rules with `scripts/rules/new-rule.mjs`.
 5. **Ask the owner to approve before building anything.** Writing the check before approval is forbidden (auto-written
    checks become slop). Stop after asking.
 6. Only after the owner answers: if approved, build it, prove red-then-green, then run

@@ -45,6 +45,7 @@ End the session. Write directly — no approval gate. **Locate files by search (
 6. **Reflection (workflow learning — concise).** Reflect on *how the session went*, not what shipped:
    - **Corrections (ground truth):** each time the user corrected/redirected you — *what you did → what they wanted → the lesson.*
    - **What worked:** moves worth repeating.
+   - **Repeats become rules (D099):** a correction you or a reviewer have now made a *second* time is not a lesson to write down, it is a rule to build. Log it: `node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/corrections/log.mjs --kind candidate --problem "<what keeps going wrong>" --example "<the bad code/text>" --fix "<one-line fix>"`. Do not build it here; `docs/correction-to-lint.md` says how the owner session turns it into a lint/gate rule.
    - **Route each:** one-off → discard silently; recurring behavior/workflow rule → propose into the project lessons file (locate by search: `docs/dev/ai-workflow-lessons.md` / `docs/**/ai-workflow*lessons*.md`; create it only if the project has an `ai-workflow.md` design doc, else skip the whole step); a workflow *design* change → propose an `ai-workflow.md` / `decisions.md` edit.
    - **Present** behavior/design proposals for approval (don't auto-write these — unlike log/tasks); **synthesize, don't append**; keep it tight. Skip the whole step in projects without `ai-workflow.md`.
 

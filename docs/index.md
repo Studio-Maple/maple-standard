@@ -26,6 +26,7 @@ is untouched by the generator.
 - [[boot-resume]] — after a reboot the owner's Telegram bridges start by themselves and a boot marker lets a scheduled task send the PMs a resume notice. Scripts, local config, the logon task.
 - [[chapter-end]] — how a long session survives compaction - the 380K-token trigger hook, the always-on PreCompact checkpoint file, and /session-end chapter mode, with how context size is measured and where it is inaccurate.
 - [[claimed-green]] — opt-in beta Stop hook that compares a session's "gate X is green" claims with the gate ledger for the current HEAD: config, detection rules and limits, ledger and event formats, warn vs block.
+- [[correction-to-lint]] — how a correction seen twice becomes a lint/gate rule whose message states the fix, how old bad examples get swept, and which prose rules in the plugin are already checks.
 - [[decisions]] — decision ledger (`D###` entries, newest first). Check before re-litigating anything.
 - [[docker]] — why local Supabase/Docker stacks were auto-starting on every boot, the one-line fix that also makes idle-time honest, and the 14-day archive-candidate rule enforced via /docker-audit.
 - [[gaps]] — things the owner flagged as missing or wrong. Check at session start.

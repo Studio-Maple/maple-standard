@@ -83,6 +83,38 @@
       ]
     },
     {
+      "path": "docs/correction-to-lint.md",
+      "title": "Correction-to-lint loop",
+      "topic": "root",
+      "audience": "anyone turning a repeated agent mistake or review comment into a deterministic check",
+      "authoritative_for": [
+        "the candidate ledger",
+        "the rule templates and generator",
+        "the violation sweep",
+        "the prose-rule audit"
+      ],
+      "anchor_type": "code",
+      "anchor_paths": [
+        "plugin/scripts/corrections/log.mjs",
+        "plugin/scripts/rules/new-rule.mjs",
+        "plugin/scripts/rules/sweep-violations.mjs",
+        "plugin/scripts/rules/rules.test.mjs",
+        "plugin/templates/rules/gate-rule.mjs.tpl",
+        "plugin/templates/rules/eslint-rule.mjs.tpl",
+        "plugin/commands/repeated.md",
+        "plugin/commands/session-end.md",
+        "plugin/commands/review-aspect.md",
+        "plugin/commands/sweep-quality.md",
+        "scripts/rules/registry.json",
+        "scripts/ci-local.sh"
+      ],
+      "related": [
+        "decisions",
+        "quality",
+        "proactivity"
+      ]
+    },
+    {
       "path": "docs/decisions.md",
       "title": "Decisions",
       "topic": "root",

@@ -69,6 +69,8 @@ Load state: `node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/loops/state
 
 ### 1. Find a candidate
 
+**First, rule cleanup (D099).** If the project has `scripts/rules/registry.json` (project-local lint/gate rules from the correction-to-lint loop), run `node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/rules/sweep-violations.mjs --root "$MAPLE_REPO_ROOT"`. Any violation it lists is an old bad example agents will copy: the candidate for this cycle is fixing ONE rule's violations in ONE file (using the fix the line states), not the commit walk below. Nothing listed: carry on with the walk.
+
 Walk `git log --oneline` newest-first from HEAD. If `lastReviewedCommit` is
 set and still reachable, resume just past it; otherwise start from HEAD
 (the cursor commit was rebased away — e.g. after a morning land + branch
