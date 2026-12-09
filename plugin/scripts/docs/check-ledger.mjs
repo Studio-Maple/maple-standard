@@ -56,10 +56,10 @@ export function tasksIn(text) {
     let askIndent = -1; // inside an `ask:` block: deeper `- <label> — <detail>` lines are options, never fields
     for (let j = i + 1; j < lines.length && !/^- \[[^\]]+\] /.test(lines[j]); j++) {
       const indent = /^[ \t]*/.exec(lines[j])[0].length;
-      if (askIndent >= 0 && indent > askIndent) {
+      if (askIndent >= 0 && indent >= askIndent) { // options sit at the same depth as `ask:` or deeper
         const o = /^[ \t]+- (.*)$/.exec(lines[j]);
-        if (o) fields.ask.push(parseOption(o[1]));
-        continue;
+        if (o) { fields.ask.push(parseOption(o[1])); continue; }
+        if (indent > askIndent) continue;
       }
       askIndent = -1;
       const f = /^(?: {2,}|\t+)([^:\s][^:]*):\s?(.*)$/.exec(lines[j]);
@@ -89,7 +89,8 @@ export function problemsOf(task, today = todayLocal()) {
   // Owner-wait detail (`why:` one line, `ask:` 2-4 options): the desk mirror reads these, so the limits are hard.
   if (typeof f.why === "string" && f.why.length > WHY_MAX) errors.push(`\`why:\` is ${f.why.length} chars (cap ${WHY_MAX}); keep it to one short line`);
   if (Array.isArray(f.ask)) {
-    if (f.ask.length < 2 || f.ask.length > 4) errors.push(`\`ask:\` has ${f.ask.length} option(s) (need 2-4, one \`- <label> — <detail>\` line each)`);
+    if (f.ask.length === 0) errors.push("`ask:` has no options; list 2–4 `- <label> — <detail>` lines under it");
+    else if (f.ask.length < 2 || f.ask.length > 4) errors.push(`\`ask:\` has ${f.ask.length} option(s) (need 2-4, one \`- <label> — <detail>\` line each)`);
     const seen = new Set();
     for (const o of f.ask) {
       if (!o.label || o.label.length > OPTION_LABEL_MAX) errors.push(`\`ask:\` option label "${o.label.slice(0, 30)}" must be 1-${OPTION_LABEL_MAX} chars`);

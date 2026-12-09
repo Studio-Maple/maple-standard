@@ -47,7 +47,7 @@ A task that waits on the owner can carry the question's context and its answer o
 ```
 
 - `why:` one line, at most 600 chars. Settable through `task.mjs set <ID> why=...`.
-- `ask:` has 2-4 option lines, one level deeper, `- <label> — <detail>`. Label 1-60 chars, unique ignoring case; detail at most 300 chars (it may contain colons); at most one option ends with `(recommended)`. The parser reads them into `fields.ask` (a list of `{label, detail, recommended}`), so an option never becomes a field. `task.mjs set` / `done` keep the option lines verbatim; a new field lands after the whole block. `ask:` is written by editing the file, not through `set`.
+- `ask:` has 2-4 option lines, `- <label> — <detail>`, at the same indent as `ask:` or deeper (both count). An `ask:` with no options is an error ("`ask:` has no options; list 2–4 `- <label> — <detail>` lines under it"). Label 1-60 chars, unique ignoring case; detail at most 300 chars (it may contain colons); at most one option ends with `(recommended)`. The parser reads them into `fields.ask` (a list of `{label, detail, recommended}`), so an option never becomes a field. `task.mjs set` / `done` keep the option lines verbatim in either layout; a new field lands after the whole block. `ask:` is written by editing the file, not through `set`.
 - Violations are added-only like every other rule. `why:` or `ask:` without `waits: owner — ...` is a warning, not an error (they only reach the owner queue with that trigger).
 - A task line must be `- [ ] **#T5 — Title.** body`; a bare `- [ ] #T5 Title` is not a task and `task.mjs` reports "not found".
 

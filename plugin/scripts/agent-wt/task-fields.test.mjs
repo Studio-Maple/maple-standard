@@ -39,6 +39,17 @@ check("preserves CRLF line endings", crlfOut.includes("\r\n") && !crlfOut.includ
 
 eq("CRLF output content", crlfOut, "- [ ] **#T100 — First.** body\r\n  status: review\r\n- [ ] **#T101 — Second.** body\r\n");
 
+const askBlock = (ind) => `- [ ] **#T100 — First.** body
+  waits: owner — q
+  ask:
+${ind}- A — one
+${ind}- B — two
+`;
+for (const ind of ["  ", "    "]) {
+  const out = setTaskFields(askBlock(ind), "#T100", { status: "review" });
+  check(`options at indent ${ind.length} are kept verbatim and a new field lands after them`, out === askBlock(ind) + "  status: review\n", JSON.stringify(out));
+  check(`an existing field is replaced in place with options at indent ${ind.length}`, setTaskFields(askBlock(ind), "#T100", { waits: "owner — z" }) === askBlock(ind).replace("owner — q", "owner — z"));
+}
 const twoTasks = "- [ ] **#T100 — First.** body\n  status: todo\n- [ ] **#T101 — Second.** body\n  status: todo\n";
 const touched = setTaskFields(twoTasks, "#T100", { status: "review" });
 check("other tasks untouched", touched.includes("- [ ] **#T101 — Second.** body\n  status: todo\n"));

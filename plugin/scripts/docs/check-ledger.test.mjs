@@ -53,6 +53,31 @@ const probs = (t) => askRes(t).violations.map((v) => v.problem).join("|");
   const tasks = (await import("./check-ledger.mjs")).tasksIn(ledger(A(1, ["Deploy now — see: the notes, ok? (recommended)", "Not yet — wait for Monday"])));
   check("ask: options parse as a list; a colon in a detail never becomes a junk field", Array.isArray(tasks[0].fields.ask) && tasks[0].fields.ask.length === 2 && tasks[0].fields.ask[0].label === "Deploy now" && tasks[0].fields.ask[0].detail === "see: the notes, ok?" && tasks[0].fields.ask[0].recommended === true && tasks[0].fields.ask[1].recommended === false && Object.keys(tasks[0].fields).sort().join() === "ask,by,planned,waits,why", JSON.stringify(tasks[0].fields));
   check("the documented example is valid with no warnings", askRes(A(1, good)).violations.length === 0 && askRes(A(1, good)).warnings.length === 0, JSON.stringify(askRes(A(1, good))));
+  const sameDepth = (n) => `- [ ] **#T${n} — Ask ${n}.** body
+  planned: 2026-12-10
+  by: pm-test
+  waits: ${W}
+  ask:
+  - A — one
+  - B — two (recommended)
+
+`;
+  const ts = (await import("./check-ledger.mjs")).tasksIn(ledger(sameDepth(1)));
+  check("ask: options at the SAME indent as ask: count (and never become fields)", ts[0].fields.ask?.length === 2 && ts[0].fields.ask[1].recommended === true && Object.keys(ts[0].fields).sort().join() === "ask,by,planned,waits" && probs(sameDepth(1)) === "", JSON.stringify(ts[0].fields));
+  check("ask: deeper options still count; a same-depth field after the options ends the block", askRes(A(1, good)).violations.length === 0 && (await import("./check-ledger.mjs")).tasksIn(ledger(sameDepth(1).replace("two (recommended)", "two (recommended)\n  status: open")))[0].fields.status === "open");
+  check("ask: with no options is a loud error (added-only)", /`ask:` has no options; list 2–4 `- <label> — <detail>` lines under it/.test(probs(`- [ ] **#T1 — E.** body
+  planned: 2026-12-10
+  by: pm-test
+  waits: ${W}
+  ask:
+
+`)) && newViolations(ledger(A(1, good)), ledger(A(1, good), `- [ ] **#T2 — E.** body
+  planned: 2026-12-10
+  by: pm-test
+  waits: ${W}
+  ask:
+
+`), TODAY).length === 1);
   check("ask: needs 2-4 options", /need 2-4/.test(probs(A(1, ["Only one — x"]))) && /need 2-4/.test(probs(A(1, ["A — 1", "B — 2", "C — 3", "D — 4", "E — 5"]))) && probs(A(1, ["A — 1", "B — 2", "C — 3", "D — 4"])) === "");
   check("ask: labels are 1-60 chars and unique ignoring case", /must be 1-60/.test(probs(A(1, ["x".repeat(61) + " — d", "B — 2"]))) && /must be 1-60/.test(probs(A(1, [" — only detail", "B — 2"]))) && /duplicated/.test(probs(A(1, ["Same — 1", "same — 2"]))) && probs(A(1, ["x".repeat(60) + " — d", "B — 2"])) === "");
   check("ask: details are at most 300 chars", /detail is 301/.test(probs(A(1, ["A — " + "d".repeat(301), "B — 2"]))) && probs(A(1, ["A — " + "d".repeat(300), "B — 2"])) === "");

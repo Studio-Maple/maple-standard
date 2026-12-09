@@ -8,8 +8,8 @@ function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** A nested `ask:` option line (`    - <label> — <detail>`): part of the field block above it, never a field. */
-const isOption = (line) => /^(?: {3,}|\t{2,}|\t+ +)- /.test(line);
+/** An `ask:` option line (`- <label> — <detail>`, indented to the depth of `ask:` or deeper): part of the field block above it, never a field. */
+const isOption = (line) => /^[ \t]+- /.test(line);
 
 function fieldKeyOf(line) {
   const m = /^(?: {2,}|\t+)([^:\s][^:]*):(?:\s.*)?$/.exec(line);

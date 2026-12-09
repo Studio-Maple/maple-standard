@@ -13,6 +13,7 @@ Plugin v0.32.0: session tickets work for projects with no desk of their own.
 - **`app` on every call.** The board source key (lowercase letters and digits) goes as `?app=` on GETs and an `app` body field on POSTs (bind, new, log, done, wait, unwait, current), only when the desk's `/v1/tickets/health` lists it in `apps`. A shared desk whose health has no `apps` (older desk) or does not list the key: hooks silent, the CLI prints one line. `400 unknown_app` / `wrong_app` / `use_own_desk` are printed by the CLI; hooks fail open silently.
 - **Silence.** No desk serves the project (or the desk has no write credential): SessionStart, the guard and the other hooks emit nothing (the "set writeTokenRef" nag is gone); `/ticket` prints `no desk serves this project (intent folder X)`.
 - Doc: `docs/session-tickets.md`. Tests: `tickets.test.mjs` (six new shared-desk cases).
+- **Ledger `ask:` fix.** Option lines at the same indent as `ask:` now count as options (deeper ones still do; before, same-depth lines silently counted 0). An `ask:` with no options is an error (added-only): "`ask:` has no options; list 2-4 `- <label> — <detail>` lines under it". `task.mjs set`/`done` keep both layouts verbatim. Doc: `docs/ledger-flow.md`. Tests: `check-ledger.test.mjs`, `task-fields.test.mjs`.
 
 ## [0.31.1] - 2026-12-09
 
