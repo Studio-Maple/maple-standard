@@ -4,8 +4,8 @@
 //   3. else no intent repo: callers fall back to the maple.config.json `docs.*` paths, then the defaults (unchanged).
 // With an intent repo the ledger files live in <intentRepo>/<intentFolder ?? "">/<file>. Under (1) <file> is the default
 // name; under (2) it is the basename of the configured `docs.<key>` path, or the default. Node builtins only.
-import { readFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 
 export const LEDGER_FILES = ["tasks.md", "decisions.md", "gaps.md", "goals.md", "log.md"];
 export const LEDGER_KEYS = ["tasks", "decisions", "gaps", "goals", "log"];
@@ -56,24 +56,58 @@ export function intentLedgerFile(root, name = "tasks.md", desk = readDesk(root))
 
 const SESSION_ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?:local|session|cse|cc)_\S+)$/i;
 const titleOf = (v) => str(v?.title) ?? str(v?.name);
+const folderKey = (v) => String(v ?? "").replace(/\\/g, "/").replace(/^\.?\/+|\/+$/g, "").toLowerCase();
+const sameFolder = (a, b) => folderKey(a) === folderKey(b);
 
 /**
- * The app's PM session name (the default `by:` of a new task, D098), or null. Order:
- *   1. <root>/.maplelens/desk.json `pmSession`: a name, an `{ id, title|name }` object, or a session id. An id resolves to its
- *      title when the desk knows it (`pmSessionTitle`, or `sessions` as an `{ id: title|{title} }` map or `[{ id, title }]` list);
- *      otherwise the configured value is used as-is.
- *   2. else <root>/maple.config.json `maplework.pmSession`.
+ * The Claude Desktop title of a `local_<uuid>` session id, or null. Desktop keeps one metadata file per session at
+ * <sessionsDir>/<account>/<org>/<id>.json with a `title` field; <sessionsDir> is $MAPLE_CLAUDE_SESSIONS_DIR, else
+ * %APPDATA%/Claude/claude-code-sessions. Never throws.
  */
-export function resolvePmSession(root, desk = readDesk(root)) {
+export function sessionTitleFromDesktop(id, env = process.env) {
+  try {
+    const dir = env.MAPLE_CLAUDE_SESSIONS_DIR || (env.APPDATA ? join(env.APPDATA, "Claude", "claude-code-sessions") : null);
+    if (!dir || !/^[\w-]+$/.test(id)) return null;
+    for (const a of readdirSync(dir, { withFileTypes: true })) {
+      if (!a.isDirectory()) continue;
+      for (const o of readdirSync(join(dir, a.name), { withFileTypes: true })) {
+        if (!o.isDirectory()) continue;
+        const meta = readJson(join(dir, a.name, o.name, `${id}.json`));
+        if (str(meta?.title)) return meta.title;
+      }
+    }
+  } catch { /* unreadable: keep the raw id */ }
+  return null;
+}
+
+/**
+ * The app's PM session name (the default `by:` of a new task, D098), or null. First hit wins:
+ *   1. <root>/.maplelens/desk.json `floor.sources[]`: the entry whose `intentFolder` matches the resolved intent folder,
+ *      else the one whose `app` matches `opts.app` (--app): its `pmSession`.
+ *   2. desk.json `floor.pmSession` (a title string).
+ *   3. desk.json top-level `pmSession` (older shapes: a name, an `{ id, title|name }` object, or an id with `pmSessionTitle` / `sessions`).
+ *   4. <root>/maple.config.json `maplework.pmSession`.
+ * A session id (`local_...`) is mapped to its Claude Desktop title (sessionTitleFromDesktop); unmapped, the raw id is kept.
+ */
+export function resolvePmSession(root, desk = readDesk(root), opts = {}) {
+  const env = opts.env ?? process.env;
+  const named = (v) => (SESSION_ID.test(v) ? sessionTitleFromDesktop(v, env) ?? v : v);
+  const sources = Array.isArray(desk?.floor?.sources) ? desk.floor.sources.filter((s) => s && typeof s === "object") : [];
+  const folder = str(desk?.intentFolder) ?? str(readJson(resolve(root, "maple.config.json"))?.docs?.intentFolder);
+  const app = str(opts.app)?.toLowerCase();
+  const hit = (folder && sources.find((s) => str(s.intentFolder) && sameFolder(s.intentFolder, folder))) || (app && sources.find((s) => String(s.app ?? "").toLowerCase() === app));
+  if (str(hit?.pmSession)) return named(hit.pmSession);
+  if (str(desk?.floor?.pmSession)) return named(desk.floor.pmSession);
   const raw = desk?.pmSession;
   if (raw && typeof raw === "object") {
     const name = titleOf(raw) ?? str(raw.id);
-    if (name) return name;
+    if (name) return named(name);
   } else if (str(raw)) {
     if (!SESSION_ID.test(raw)) return raw;
     const list = Array.isArray(desk.sessions) ? desk.sessions : Object.entries(desk.sessions ?? {}).map(([id, v]) => (typeof v === "string" ? { id, title: v } : { id, ...v }));
-    const hit = list.find((s) => s?.id === raw);
-    return str(desk.pmSessionTitle) ?? titleOf(hit) ?? raw;
+    const known = list.find((s) => s?.id === raw);
+    return str(desk.pmSessionTitle) ?? titleOf(known) ?? named(raw);
   }
-  return str(readJson(resolve(root, "maple.config.json"))?.maplework?.pmSession);
+  const cfg = str(readJson(resolve(root, "maple.config.json"))?.maplework?.pmSession);
+  return cfg ? named(cfg) : null;
 }

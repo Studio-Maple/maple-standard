@@ -155,7 +155,7 @@ export async function run(argv, env = process.env) {
     }
     // Owner-session rule (D098): `by:` comes from --by / by=, else the app's PM session (desk.json, then maple.config.json).
     if (!fields.some(([k]) => k === "by")) {
-      const pm = resolvePmSession(root);
+      const pm = resolvePmSession(root, undefined, { app: parsed.app, env });
       if (!pm) fail(`refused (owner-session rule D098): a new task needs \`by: <session name>\` and this app has no default PM session.
   Pass --by "<session>" (e.g. add "Title" --planned 2026-12-10 --by "pm-myapp"), or set pmSession in .maplelens/desk.json or maple.config.json maplework.pmSession.`);
       fields.push(["by", pm]);

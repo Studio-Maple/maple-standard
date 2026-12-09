@@ -61,6 +61,28 @@ try {
   check("add with an unknown flag: exit 2, nothing written", r.status === 2 && readFileSync(tasks, "utf8") === ledgerBefore, r.stderr.trim());
   r = run(["--root", repo, "done", "999"], env);
   check("unknown ID fails", r.status !== 0 && /task #T999 not found/.test(r.stderr));
+  // default `by:` from the real desk.json shape (floor.sources[] / floor.pmSession), session ids mapped to Desktop titles
+  const sess = join(base, "sessions", "acct", "org"); mkdirSync(sess, { recursive: true });
+  writeFileSync(join(sess, "local_11111111-aaaa.json"), JSON.stringify({ sessionId: "local_11111111-aaaa", title: "Alpha PM" }));
+  writeFileSync(join(sess, "local_22222222-bbbb.json"), JSON.stringify({ sessionId: "local_22222222-bbbb", title: "Folder PM" }));
+  const penv = { ...env, MAPLE_CLAUDE_SESSIONS_DIR: join(base, "sessions") };
+  const pmAdd = (name, desk, extra = []) => { const proj = mk(`pm-${name}`, { intentRepo: join(base, `pm-${name}-intent`), ...desk }); const dir = join(base, `pm-${name}-intent`, desk.intentFolder ?? ""); mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "tasks.md"), "# Tasks\n\n## Inbox\n"); const res = run(["--root", proj, ...extra, "add", "T", "--planned", "2026-12-20"], penv); return { res, text: res.status === 0 ? readFileSync(join(dir, "tasks.md"), "utf8") : "" }; };
+  const sources = [{ app: "AppA", intentRepo: "r", intentFolder: "appa", pmSession: "local_22222222-bbbb" }, { app: "AppB", intentRepo: "r", intentFolder: "appb", pmSession: "local_11111111-aaaa" }];
+  let pm = pmAdd("folder", { intentFolder: "appa", floor: { pmSession: "Top PM", sources } });
+  check("by: source matched by intentFolder, id mapped to its Desktop title", pm.res.status === 0 && /by: Folder PM/.test(pm.text), pm.res.stderr.trim());
+  pm = pmAdd("app", { floor: { pmSession: "Top PM", sources } });
+  check("by: no folder or app match falls to floor.pmSession", pm.res.status === 0 && /by: Top PM/.test(pm.text), pm.res.stderr.trim());
+  const appDir = join(base, "pm-appmatch-intent"); mkdirSync(appDir, { recursive: true }); writeFileSync(join(appDir, "tasks.md"), "# Tasks\n\n## Inbox\n");
+  const appProj = mk("pm-appmatch", { intentRepo: appDir, floor: { pmSession: "Top PM", sources } });
+  const desks2 = join(base, "desks2.json"); writeFileSync(desks2, JSON.stringify([{ tenant: "AppB", kind: "local", stateDir: join(appProj, ".maplelens", "state") }]));
+  r = run(["--app", "AppB", "add", "T", "--planned", "2026-12-20"], { ...penv, MAPLE_DESKS_JSON: desks2 });
+  check("by: source matched by --app, id mapped to its Desktop title", r.status === 0 && /by: Alpha PM/.test(readFileSync(join(appDir, "tasks.md"), "utf8")), r.stderr.trim());
+  pm = pmAdd("top", { floor: { pmSession: "Top PM" } });
+  check("by: top-level floor.pmSession fallback", pm.res.status === 0 && /by: Top PM/.test(pm.text), pm.res.stderr.trim());
+  pm = pmAdd("raw", { floor: { sources: [{ app: "Z", intentFolder: "", pmSession: "local_99999999-zzzz" }], pmSession: "local_99999999-zzzz" } });
+  check("by: an unmapped session id stays raw", pm.res.status === 0 && /by: local_99999999-zzzz/.test(pm.text), pm.res.stderr.trim());
+  pm = pmAdd("legacy", { pmSession: "local_11111111-aaaa" });
+  check("by: legacy top-level pmSession id also maps to its title", pm.res.status === 0 && /by: Alpha PM/.test(pm.text), pm.res.stderr.trim());
   // add creates the missing `## Inbox` (before the first `##` section, after the title; top of an empty file)
   const addTo = (name, initial) => { const p = join(base, name); mkdirSync(join(p, "r"), { recursive: true }); spawnSync("git", ["init"], { cwd: join(p, "r"), encoding: "utf8" }); const f = join(p, "ledger.md"); writeFileSync(join(p, "r", "maple.config.json"), JSON.stringify({ docs: { tasks: f } })); writeFileSync(f, initial, "utf8"); const res = run(["--root", join(p, "r"), "add", "New one", "--planned", "2026-12-20", "--by", "pm-x"], env); return { res, text: readFileSync(f, "utf8") }; };
   let a = addTo("noinbox", "# Tasks\n\nintro\n\n## Done\n\n- [x] **#T3 — Old.** body\n");
