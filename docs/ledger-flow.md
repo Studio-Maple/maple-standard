@@ -34,6 +34,23 @@ Also settable through `task.mjs`: `due`, `parent`, `phases`, `phase` (and `plann
 A session `<name>` after `waits: session` is one token (an id or handle such as `local_…`, `pm-app`) or a double-quoted title
 with spaces; an unclosed quote, an empty title or text after the closing quote before the dash is malformed.
 
+## Owner-wait detail (`why:`, `ask:`)
+
+A task that waits on the owner can carry the question's context and its answer options, which the desk mirror shows in the owner queue:
+
+```
+  waits: owner — Deploy 1.4.2 to production?
+  why: Smoke tests passed; fixes the dialer crash.
+  ask:
+    - Deploy now — ships tonight (recommended)
+    - Not yet — wait for Monday
+```
+
+- `why:` one line, at most 600 chars. Settable through `task.mjs set <ID> why=...`.
+- `ask:` has 2-4 option lines, one level deeper, `- <label> — <detail>`. Label 1-60 chars, unique ignoring case; detail at most 300 chars (it may contain colons); at most one option ends with `(recommended)`. The parser reads them into `fields.ask` (a list of `{label, detail, recommended}`), so an option never becomes a field. `task.mjs set` / `done` keep the option lines verbatim; a new field lands after the whole block. `ask:` is written by editing the file, not through `set`.
+- Violations are added-only like every other rule. `why:` or `ask:` without `waits: owner — ...` is a warning, not an error (they only reach the owner queue with that trigger).
+- A task line must be `- [ ] **#T5 — Title.** body`; a bare `- [ ] #T5 Title` is not a task and `task.mjs` reports "not found".
+
 ## Owner session (`by:`, D098)
 
 Every open task (any status except `done`/`cancelled`) carries `by: <session name>`: the non-empty name of the session

@@ -8,6 +8,9 @@ function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** A nested `ask:` option line (`    - <label> — <detail>`): part of the field block above it, never a field. */
+const isOption = (line) => /^(?: {3,}|\t{2,}|\t+ +)- /.test(line);
+
 function fieldKeyOf(line) {
   const m = /^(?: {2,}|\t+)([^:\s][^:]*):(?:\s.*)?$/.exec(line);
   return m ? m[1] : null;
@@ -40,7 +43,7 @@ export function setTaskFields(text, ref, fields) {
   }
 
   let insertAt = start + 1;
-  while (insertAt < end && fieldKeyOf(lines[insertAt]) !== null) insertAt++;
+  while (insertAt < end && (fieldKeyOf(lines[insertAt]) !== null || isOption(lines[insertAt]))) insertAt++;
 
   const next = lines.slice();
   for (const [rawKey, rawValue] of entries) {
@@ -48,7 +51,7 @@ export function setTaskFields(text, ref, fields) {
     const value = String(rawValue);
     let replaced = false;
     for (let i = start + 1; i < end; i++) {
-      if (fieldKeyOf(next[i]) === key) {
+      if (!isOption(next[i]) && fieldKeyOf(next[i]) === key) {
         next[i] = `  ${key}: ${value}`;
         replaced = true;
         break;

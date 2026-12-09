@@ -11,7 +11,7 @@ import { intentLedgerPath, resolvePmSession } from "./lib/intent.mjs";
 import { EXAMPLE, isClosed, problemsOf, tasksIn } from "./check-ledger.mjs";
 
 const STATUSES = new Set(["open", "in progress", "blocked", "review", "done", "failed", "cancelled"]);
-const KEYS = new Set(["status", "priority", "area", "plain", "goal", "size", "worktree", "landed", "blocks", "by", "planned", "due", "depends", "parent", "phases", "phase", "waits"]);
+const KEYS = new Set(["status", "priority", "area", "plain", "goal", "size", "worktree", "landed", "blocks", "by", "planned", "due", "depends", "parent", "phases", "phase", "waits", "why"]);
 const DATE_KEYS = new Set(["planned", "due"]);
 const taskLine = /^- \[([ x])\] \*\*#T(\d+) — (.*?)\.\*\*(.*)$/;
 

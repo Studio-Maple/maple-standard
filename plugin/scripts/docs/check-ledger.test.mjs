@@ -43,6 +43,27 @@ const wBad = ['session "Acme Platform Lead — approve', 'session "" — x', 'se
 check("waits: session accepts a quoted title with spaces and an unquoted id or handle", wOk.every((w) => checkText(ledger(L(1, { planned: "2026-12-10", status: "blocked", waits: w })), TODAY).violations.length === 0));
 check("waits: session refuses an unclosed quote, an empty title and a missing dash", wBad.every((w) => checkText(ledger(L(1, { planned: "2026-12-10", waits: w })), TODAY).violations.length === 1), JSON.stringify(wBad.map((w) => checkText(ledger(L(1, { planned: "2026-12-10", waits: w })), TODAY).violations.length)));
 check("by: accepts a multi-word session name unquoted", checkText(ledger(L(1, { planned: "2026-12-10", by: "Acme Platform Lead" })), TODAY).violations.length === 0);
+// --- owner-wait detail: why: + ask: options (nested lines are options, never fields)
+const W = "owner — Deploy 1.4.2 to production?";
+const A = (id, askLines, extra = {}) => `- [ ] **#T${id} — Ask ${id}.** body\n  planned: 2026-12-10\n  by: pm-test\n  waits: ${"waits" in extra ? extra.waits : W}\n${"why" in extra ? `  why: ${extra.why}\n` : "  why: Smoke tests passed; fixes the dialer crash.\n"}${askLines === null ? "" : `  ask:\n${askLines.map((l) => `    - ${l}`).join("\n")}\n`}\n`;
+const good = ["Deploy now — ships tonight (recommended)", "Not yet — wait for Monday"];
+const askRes = (t) => checkText(ledger(t), TODAY);
+const probs = (t) => askRes(t).violations.map((v) => v.problem).join("|");
+{
+  const tasks = (await import("./check-ledger.mjs")).tasksIn(ledger(A(1, ["Deploy now — see: the notes, ok? (recommended)", "Not yet — wait for Monday"])));
+  check("ask: options parse as a list; a colon in a detail never becomes a junk field", Array.isArray(tasks[0].fields.ask) && tasks[0].fields.ask.length === 2 && tasks[0].fields.ask[0].label === "Deploy now" && tasks[0].fields.ask[0].detail === "see: the notes, ok?" && tasks[0].fields.ask[0].recommended === true && tasks[0].fields.ask[1].recommended === false && Object.keys(tasks[0].fields).sort().join() === "ask,by,planned,waits,why", JSON.stringify(tasks[0].fields));
+  check("the documented example is valid with no warnings", askRes(A(1, good)).violations.length === 0 && askRes(A(1, good)).warnings.length === 0, JSON.stringify(askRes(A(1, good))));
+  check("ask: needs 2-4 options", /need 2-4/.test(probs(A(1, ["Only one — x"]))) && /need 2-4/.test(probs(A(1, ["A — 1", "B — 2", "C — 3", "D — 4", "E — 5"]))) && probs(A(1, ["A — 1", "B — 2", "C — 3", "D — 4"])) === "");
+  check("ask: labels are 1-60 chars and unique ignoring case", /must be 1-60/.test(probs(A(1, ["x".repeat(61) + " — d", "B — 2"]))) && /must be 1-60/.test(probs(A(1, [" — only detail", "B — 2"]))) && /duplicated/.test(probs(A(1, ["Same — 1", "same — 2"]))) && probs(A(1, ["x".repeat(60) + " — d", "B — 2"])) === "");
+  check("ask: details are at most 300 chars", /detail is 301/.test(probs(A(1, ["A — " + "d".repeat(301), "B — 2"]))) && probs(A(1, ["A — " + "d".repeat(300), "B — 2"])) === "");
+  check("ask: at most one option is (recommended)", /more than one/.test(probs(A(1, ["A — 1 (recommended)", "B — 2 (recommended)"]))) && probs(A(1, ["A — 1 (recommended)", "B — 2"])) === "");
+  check("why: is capped at 600 chars", /is 601 chars/.test(probs(A(1, good, { why: "w".repeat(601) }))) && probs(A(1, good, { why: "w".repeat(600) })) === "");
+  r = askRes(A(1, good, { waits: "session pm-app — review" }));
+  check("why:/ask: without waits: owner is a warning, not an error", r.violations.length === 0 && r.warnings.length === 1 && /waits: owner/.test(r.warnings[0].problem), JSON.stringify(r));
+  r = askRes(A(1, good, { waits: "" }).replace("  waits: \n", ""));
+  check("why:/ask: with no waits at all also only warns", r.violations.length === 0 && r.warnings.some((w) => /waits: owner/.test(w.problem)), JSON.stringify(r));
+  check("added-only: an old invalid ask: does not block an unrelated edit, a new one does", newViolations(ledger(A(1, ["Only — x"])), ledger(A(1, ["Only — x"])).replace("body", "body2"), TODAY).length === 0 && newViolations(ledger(A(1, good)), ledger(A(1, good), A(2, ["Only — x"])), TODAY).length === 1);
+}
 
 // --- owner-session rule (D098)
 r = checkText(ledger(L(1, { planned: "2026-12-10", by: null }), L(2, { planned: "2026-12-10", by: "" }), L(3, { planned: "2026-12-10", by: "pm-app" })), TODAY);

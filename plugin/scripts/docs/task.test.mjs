@@ -99,6 +99,21 @@ try {
     const text = readFileSync(f, "utf8");
     check("parallel first adds without an Inbox: all tasks kept, one Inbox heading", rs.every((x) => x.code === 0) && /Race A/.test(text) && /Race B/.test(text) && /Race C/.test(text) && (text.match(/^## Inbox$/gm) ?? []).length === 1, JSON.stringify(rs.map((x) => x.err)) + text);
   }
+  { // nested ask: option lines survive set / done verbatim (a new field lands before them, never between ask: and its options)
+    const p = join(base, "askrt", "r"); mkdirSync(p, { recursive: true }); spawnSync("git", ["init"], { cwd: p, encoding: "utf8" });
+    const f = join(base, "askrt", "ledger.md"); writeFileSync(join(p, "maple.config.json"), JSON.stringify({ docs: { tasks: f } }));
+    const block = "  waits: owner — Deploy 1.4.2 to production?\n  why: Smoke tests passed; fixes the dialer crash.\n  ask:\n    - Deploy now — ships tonight: see notes (recommended)\n    - Not yet — wait for Monday\n";
+    writeFileSync(f, `# Tasks\n\n## Inbox\n\n- [ ] **#T5 — Ship 1.4.2.** body\n  planned: 2026-12-10\n  by: pm-x\n${block}\n- [ ] **#T6 — Next.** body\n  planned: 2026-12-11\n  by: pm-x\n`, "utf8");
+    let q = run(["--root", p, "set", "5", "planned=2026-12-15", "area=release", "why=Short reason"], env);
+    let t5 = readFileSync(f, "utf8");
+    check("set keeps nested ask: options verbatim and in place; a new field lands after the whole block, never between ask: and its options", q.status === 0 && t5.includes("  ask:\n    - Deploy now — ships tonight: see notes (recommended)\n    - Not yet — wait for Monday\n") && /wait for Monday\n  area: release\n/.test(t5) && /planned: 2026-12-15/.test(t5) && /why: Short reason/.test(t5), q.stderr.trim() + t5);
+    q = run(["--root", p, "done", "5"], env);
+    t5 = readFileSync(f, "utf8");
+    check("done keeps the ask: block verbatim", q.status === 0 && t5.includes("  ask:\n    - Deploy now — ships tonight: see notes (recommended)\n    - Not yet — wait for Monday\n") && /- \[x\] \*\*#T5/.test(t5) && /#T6 — Next/.test(t5), q.stderr.trim());
+    writeFileSync(f, "# Tasks\n\n## Inbox\n\n- [ ] #T9 Plain line without the bold title\n", "utf8");
+    q = run(["--root", p, "set", "9", "planned=2026-12-20"], env);
+    check("a line not in the ledger format (`- [ ] #T9 Plain`, no bold `**#T9 — Title.**`) is not a task: not found, file untouched", q.status !== 0 && /task #T9 not found/.test(q.stderr) && readFileSync(f, "utf8").includes("#T9 Plain line"), q.stderr.trim());
+  }
   a = addTo("notitle", "## Done\n\n- [x] **#T3 — Old.** body\n");
   check("add to a file with no title: Inbox at the very top", a.res.status === 0 && /^## Inbox\n\n- \[ \] \*\*#T\d+ — New one[\s\S]*## Done/.test(a.text), a.res.stderr.trim());
 } finally { rmSync(base, { recursive: true, force: true }); }

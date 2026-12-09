@@ -26,6 +26,7 @@ const taskLine = /^- \[([ x])\] \*\*#T(\d+) — (.*?)\.\*\*(.*)$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DEPENDS = /^#T\d+(?:\s*[, ]\s*#T\d+)*$/;
 const WAITS = /^(?:owner|session\s+(?:"[^"\n]+"|(?!")\S+)|event\s+\S.*?)\s+[—–-]\s+\S/;
+const WHY_MAX = 600, OPTION_LABEL_MAX = 60, OPTION_DETAIL_MAX = 300;
 const CLOSED = new Set(["done", "cancelled"]);
 
 export const EXAMPLE = "e.g. `planned: 2026-12-10`, `by: pm-myapp` (the owner SESSION, never a person), and for a waiting task `depends: #T921` or `waits: owner — approve the cost`";
@@ -35,6 +36,16 @@ export const NOT_A_SESSION = new Set(["owner", "me", "myself", "i", "user", "hum
 
 export const todayLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
+const RECOMMENDED = /\s*\(recommended\)\s*$/i;
+/** One `ask:` option line (without its `- `): { label, detail, recommended }. Split at the first " — "; a trailing "(recommended)" is stripped and flagged. */
+export function parseOption(raw) {
+  let text = raw.trim();
+  const recommended = RECOMMENDED.test(text);
+  if (recommended) text = text.replace(RECOMMENDED, "").trim();
+  const m = /^(.*?)(?:\s+|^)[—–]\s+(.*)$/.exec(text);
+  return { label: (m ? m[1] : text).trim(), detail: (m ? m[2] : "").trim(), recommended };
+}
+
 /** Parse the ledger into tasks: { line, checked, id, title, fields }. */
 export function tasksIn(text) {
   const lines = text.split(/\r?\n/), tasks = [];
@@ -42,9 +53,18 @@ export function tasksIn(text) {
     const m = taskLine.exec(lines[i]);
     if (!m) continue;
     const fields = {};
+    let askIndent = -1; // inside an `ask:` block: deeper `- <label> — <detail>` lines are options, never fields
     for (let j = i + 1; j < lines.length && !/^- \[[^\]]+\] /.test(lines[j]); j++) {
+      const indent = /^[ \t]*/.exec(lines[j])[0].length;
+      if (askIndent >= 0 && indent > askIndent) {
+        const o = /^[ \t]+- (.*)$/.exec(lines[j]);
+        if (o) fields.ask.push(parseOption(o[1]));
+        continue;
+      }
+      askIndent = -1;
       const f = /^(?: {2,}|\t+)([^:\s][^:]*):\s?(.*)$/.exec(lines[j]);
-      if (f) fields[f[1]] = f[2].trim();
+      if (!f) continue;
+      if (f[1] === "ask" && !f[2].trim()) { fields.ask = []; askIndent = indent; } else fields[f[1]] = f[2].trim();
     }
     tasks.push({ line: i, checked: m[1] === "x", id: `#T${m[2]}`, title: m[3], fields });
   }
@@ -66,6 +86,20 @@ export function problemsOf(task, today = todayLocal()) {
   else if (NOT_A_SESSION.has(by.toLowerCase())) errors.push(`\`by: ${by}\` is not a session name (name the responsible owner SESSION, e.g. \`by: pm-myapp\`; not \`owner\` or \`me\`)`);
   if (f.depends !== undefined && f.depends !== "" && !DEPENDS.test(f.depends)) errors.push(`\`depends: ${f.depends}\` is malformed (use \`depends: #T921\` or \`depends: #T921, #T922\`)`);
   if (f.waits !== undefined && f.waits !== "" && !WAITS.test(f.waits)) errors.push(`\`waits: ${f.waits}\` is malformed (use \`waits: owner — <what>\`, \`waits: session <name> — <what>\` or \`waits: event <date or description> — <what>\`)`);
+  // Owner-wait detail (`why:` one line, `ask:` 2-4 options): the desk mirror reads these, so the limits are hard.
+  if (typeof f.why === "string" && f.why.length > WHY_MAX) errors.push(`\`why:\` is ${f.why.length} chars (cap ${WHY_MAX}); keep it to one short line`);
+  if (Array.isArray(f.ask)) {
+    if (f.ask.length < 2 || f.ask.length > 4) errors.push(`\`ask:\` has ${f.ask.length} option(s) (need 2-4, one \`- <label> — <detail>\` line each)`);
+    const seen = new Set();
+    for (const o of f.ask) {
+      if (!o.label || o.label.length > OPTION_LABEL_MAX) errors.push(`\`ask:\` option label "${o.label.slice(0, 30)}" must be 1-${OPTION_LABEL_MAX} chars`);
+      if (seen.has(o.label.toLowerCase())) errors.push(`\`ask:\` option label "${o.label}" is duplicated (labels are unique ignoring case)`);
+      seen.add(o.label.toLowerCase());
+      if (o.detail.length > OPTION_DETAIL_MAX) errors.push(`\`ask:\` option "${o.label.slice(0, 30)}" detail is ${o.detail.length} chars (cap ${OPTION_DETAIL_MAX})`);
+    }
+    if (f.ask.filter((o) => o.recommended).length > 1) errors.push("`ask:` has more than one option marked `(recommended)` (at most one)");
+  }
+  if ((f.why !== undefined || f.ask !== undefined) && !/^owner\s+[—–-]\s+\S/.test(f.waits ?? "")) warnings.push("`why:` / `ask:` only reach the owner queue with `waits: owner — <question>` on the task (they are ignored without it)");
   const trigger = Boolean(f.depends) || Boolean(f.waits);
   if (status === "blocked" && !trigger) errors.push("blocked but waits on nothing machine-readable: add `depends: #T###` or `waits: owner — <what>` / `waits: session <name or \"title with spaces\"> — <what>` / `waits: event <date or description> — <what>` (`blocks:` alone is only the human description)");
   if (status === "open" && !trigger && DATE.test(planned) && planned < today) warnings.push(`overdue: planned ${planned} has passed and nobody is on it (start it, replan, or add depends/waits)`);
