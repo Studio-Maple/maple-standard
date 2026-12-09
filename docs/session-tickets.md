@@ -41,16 +41,35 @@ worktree). The hooks read only that cache; nothing on the tool hot path touches 
 
 - `tickets`: `off` | `warn` (default) | `block`. Absent block = `warn`.
 - `heartbeatMinutes`: whole minutes, default 50 (D097): the progress heartbeat threshold below.
-- `writeTokenRef`: never read by the hooks. The desk client runs through `maple-secret run --env MAPLELENS_WRITE_TOKEN=<ref>`
-  and reads only that env var. **No ref = "desk not configured"**: SessionStart says so loudly, nothing blocks.
-- The desk is found from the repo (parent of the git common dir, so worktrees resolve) against the `kind: local`
-  entries of `%LOCALAPPDATA%\MapleLens\desks.json` (`MAPLE_DESKS_JSON` overrides); only a loopback `apiUrl` is used.
+- `writeTokenRef`: optional, only for a project with its own desk (overrides that desk's `localWriteCredential`). Never read by the
+  hooks: the desk client runs through `maple-secret run --env MAPLELENS_WRITE_TOKEN=<ref>` and reads only that env var.
+  A consuming project without its own desk sets nothing.
+
+## Which desk serves a project
+
+Files only (no network), `resolveServing` in `scripts/tickets/lib.mjs`, over the `kind: local` loopback entries of
+`%LOCALAPPDATA%MapleLensdesks.json` (`MAPLE_DESKS_JSON` overrides):
+
+1. **Own desk.** A registry entry rooted at the project's main checkout (parent of the git common dir, so worktrees resolve) wins.
+   Token ref: `maplework.writeTokenRef`, else that desk's `.maplelens/desk.json` `localWriteCredential`.
+2. **Shared desk.** Else the first desk whose `desk.json` `floor.sources[]` lists the project: same intent folder (`docs.intentRepo` +
+   `docs.intentFolder` via `resolveIntent`), or the source's `projectDir` is the project, or the source app key equals the intent folder
+   name. Token ref: that desk's `localWriteCredential`.
+3. **None.** Hooks are silent (no nag; nothing blocks). `/ticket` prints `no desk serves this project (intent folder X)`.
+   A serving desk with no write credential is treated the same, with the CLI naming the missing `localWriteCredential`.
+
+**`app`.** The source key (lowercase letters and digits, e.g. `smartmemorial`) goes on every ticket call: `?app=` on GETs, an `app` body field
+on POSTs (bind, new, log, done, wait, unwait, current). It is sent only when `GET /v1/tickets/health` lists it in `apps` (SessionStart caches
+`apps` and the key it will send as `sendApp`; the CLI asks health when there is no cache). A shared desk whose health has no `apps` (older) or
+does not list the key: hooks silent (the cache marks the desk `silent`), the CLI prints "does not support other apps yet" / "does not list this
+project". A project's own desk sends its `app` the same way, and none when health has no `apps` (no `app` = the desk's own source). Desk errors:
+400 `unknown_app` (known keys printed), `wrong_app` and `use_own_desk` are printed by the CLI; hooks fail open silently.
 
 ## Hooks
 
 - **SessionStart** (`hooks/tickets.mjs`): health check (1.5 s), caches up/down, injects which desk and "Bind a ticket before
-  changing anything: /ticket T### or /ticket new "title"". Desk down, too old (404 on `/v1/tickets/*`), no desk,
-  credential missing or unconfigured: a loud `systemMessage`, never a block. A resumed session keeps its ticket.
+  changing anything: /ticket T### or /ticket new "title"". Desk down, too old (404 on `/v1/tickets/*`) or credential not stored:
+  a loud `systemMessage`, never a block. No desk serving the project: silent. A resumed session keeps its ticket.
 - **PreToolUse** (`hooks/guards/ticket-guard.mjs`, inside the D065 dispatcher): Edit / Write / MultiEdit / NotebookEdit and
   a shell `git commit` (Bash, PowerShell, MCP shells, through the shared shell parser: `echo git commit` is not a commit).
   No cached ticket: `warn` allows with a warning, `block` denies with "Bind this session to a board task first". Writes under
@@ -87,11 +106,11 @@ Hook entries on `AskUserQuestion` only. Desk routes (snake_case JSON, write toke
 ## Events
 
 `.maple/ticket-events.jsonl` (main checkout): `pretool` (verdict `warned` | `blocked` | `desk-unavailable`), `session-start`
-(desk `up` | `down` | `old` | `no-desk` | `unconfigured` | `no-credential`), `stop`, `session-end`, `heartbeat-nudge`, `owner-wait`, `owner-unwait`, and the CLI's `bind`,
+(desk `up` | `down` | `old` | `none-serves` | `no-app-support` | `unknown-app` | `no-credential`), `stop`, `session-end`, `heartbeat-nudge`, `owner-wait`, `owner-unwait`, and the CLI's `bind`,
 `switch`, `new`, `log`, `unbind`.
 
 ## Warn to block plan
 
 Ship at `warn`. After a few days count `pretool` `warned` events per session in the events file: when unbound edits are rare
-and the desk was `up`, set `"tickets": "block"`. `block` is per project and reversible in one line. A desk that is down
-or unconfigured never blocks, in any mode.
+and the desk was `up`, set `"tickets": "block"`. `block` is per project and reversible in one line. A desk that is down,
+unknown or not serving the project never blocks, in any mode.

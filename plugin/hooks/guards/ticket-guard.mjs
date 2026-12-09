@@ -5,7 +5,7 @@
 // Mode (maple.config.json maplework.tickets): off | warn (default: allow + warning) | block (deny). A desk that is down or
 // not configured never blocks. Fail-open: any error is the dispatcher's "allowed" warning.
 import { resolve } from "node:path";
-import { BIND_HINT, isUnder, loadTickets, logEvent, readCache, writeCache } from "../../scripts/tickets/lib.mjs";
+import { BIND_HINT, isUnder, loadTickets, logEvent, readCache, resolveServing, writeCache } from "../../scripts/tickets/lib.mjs";
 import { gitInfo } from "./shell.mjs";
 
 const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
@@ -21,7 +21,7 @@ export function check(ctx, deps = {}) {
   const sessionId = typeof ctx.payload?.session_id === "string" ? ctx.payload.session_id : "";
   if (!sessionId) return null;
   const cfg = loadTickets(ctx.cwd);
-  if (!cfg || !cfg.tokenRef) return null; // not a ticketed project, or no desk configured (SessionStart already said so)
+  if (!cfg || !(deps.serving ?? resolveServing)(cfg).ok) return null; // not a ticketed project, or no desk serves it: silent
   if (isWrite) {
     const target = ctx.input?.file_path ?? ctx.input?.notebook_path;
     if (typeof target === "string" && target) {
@@ -31,6 +31,7 @@ export function check(ctx, deps = {}) {
   }
   const now = deps.now ? deps.now() : new Date();
   const cache = readCache(cfg.main, sessionId);
+  if (cache.desk?.silent) return null; // the serving desk cannot take this project's app (older desk / unknown app): silent
   const what = isWrite ? ctx.tool : "git commit";
   if (cache.ticket?.task_ref) {
     cache.writesSinceLog += 1;

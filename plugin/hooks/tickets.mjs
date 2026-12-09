@@ -13,7 +13,7 @@
 //                 owner-question mirror (D097): wait / unwait on the desk, tight timeout, fail open; the question text, plus its cleaned options when the desk advertises owner_options.
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { callDesk, loadTickets, logEvent, readCache, resolveDesk, writeCache } from "../scripts/tickets/lib.mjs";
+import { callDesk, loadTickets, logEvent, readCache, resolveServing, withApp, writeCache } from "../scripts/tickets/lib.mjs";
 
 export const HEALTH_TIMEOUT_MS = 1500;
 export const END_TIMEOUT_MS = 1500;
@@ -73,7 +73,7 @@ export function heartbeatNudge(cfg, sessionId, cache, now) {
   return `Ticket ${refOf(cache.ticket)} has had no progress log for ${Math.floor(idle / 60000)} min. Log one now: /ticket log "<what you did, what's next>"`;
 }
 
-/** Core. Returns { out } (hook JSON or null). `deps`: now(), call(target, method, path, body, opts), desk(main). */
+/** Core. Returns { out } (hook JSON or null). `deps`: now(), call(target, method, path, body, opts), serving(cfg). */
 export function run(input, deps = {}) {
   const cwd = input?.cwd || process.cwd();
   const cfg = loadTickets(cwd);
@@ -92,14 +92,25 @@ export function run(input, deps = {}) {
       const msg = `TICKETS: ${text}. Sessions here are meant to work under a board-task ticket; this one cannot get one right now (not blocking).`;
       return { out: { systemMessage: msg, hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: msg } } };
     };
-    if (!cfg.tokenRef) return problem("unconfigured", "desk not configured (maple.config.json maplework.writeTokenRef is missing)");
-    const desk = (deps.desk ?? resolveDesk)(cfg.main);
-    if (!desk) return problem("no-desk", "no desk found for this repo");
-    const r = call({ apiUrl: desk.apiUrl, tokenRef: cfg.tokenRef }, "GET", "/v1/tickets/health", undefined, { timeoutMs: HEALTH_TIMEOUT_MS });
+    const serving = (deps.serving ?? resolveServing)(cfg);
+    if (!serving.ok) {
+      ev("session-start", { desk: "none-serves" }); // nothing serves this project: stay silent
+      return { out: null };
+    }
+    const desk = serving;
+    const r = call({ apiUrl: desk.apiUrl, tokenRef: desk.tokenRef }, "GET", "/v1/tickets/health", undefined, { timeoutMs: HEALTH_TIMEOUT_MS });
     if (r.kind === "old") return problem("old", `the desk at ${desk.apiUrl} does not know tickets yet (restart it on newer code)`);
-    if (r.kind === "no-credential") return problem("no-credential", `credential "${cfg.tokenRef}" is not stored`);
+    if (r.kind === "no-credential") return problem("no-credential", `credential "${desk.tokenRef}" is not stored`);
     if (r.kind !== "ok") return problem("down", `the desk at ${desk.apiUrl} is not reachable`);
-    writeCache(cfg.main, sessionId, { ...cache, desk: { up: true, apiUrl: desk.apiUrl, app: r.body?.app ?? null, ownerQueue: Number(r.body?.owner_queue) === 1, ownerOptions: Number(r.body?.owner_options) === 1, checkedAt: now.toISOString() } }, now);
+    const apps = Array.isArray(r.body?.apps) ? r.body.apps : null;
+    const sendApp = desk.appKey && apps?.includes(desk.appKey) ? desk.appKey : null;
+    if (desk.shared && !sendApp) { // a shared desk that cannot take this project's app (older desk, or the app is unknown): silent
+      const reason = apps ? "unknown-app" : "no-app-support";
+      writeCache(cfg.main, sessionId, { ...cache, desk: { up: false, silent: true, reason, apps, checkedAt: now.toISOString() } }, now);
+      ev("session-start", { desk: reason });
+      return { out: null };
+    }
+    writeCache(cfg.main, sessionId, { ...cache, desk: { up: true, apiUrl: desk.apiUrl, app: r.body?.app ?? null, apps, sendApp, ownerQueue: Number(r.body?.owner_queue) === 1, ownerOptions: Number(r.body?.owner_options) === 1, checkedAt: now.toISOString() } }, now);
     ev("session-start", { desk: "up", app: r.body?.app ?? null });
     const held = cache.ticket?.task_ref ? ` This session already holds ${cache.ticket.task_ref}.` : "";
     const ctx = `Session tickets (${cfg.mode} mode): the desk${r.body?.app ? ` for ${r.body.app}` : ""} at ${desk.apiUrl} is up.${held} Bind a ticket before changing anything: /ticket T### or /ticket new "title". Switch tickets when you move to another task; log what you did with /ticket log "...".`;
@@ -107,20 +118,22 @@ export function run(input, deps = {}) {
   }
 
   if (event === "PreToolUse") {
-    if (input?.tool_name !== "AskUserQuestion" || !cache.ticket?.task_ref || !cfg.tokenRef) return { out: null };
+    if (input?.tool_name !== "AskUserQuestion" || !cache.ticket?.task_ref || cache.desk?.silent) return { out: null };
     const text = questionText(input.tool_input);
-    const desk = (deps.desk ?? resolveDesk)(cfg.main);
+    const sv = (deps.serving ?? resolveServing)(cfg);
+    const desk = sv.ok ? sv : null;
+    const app = cache.desk?.sendApp ?? null;
+    const dcall = (m, pth, body, o) => call({ apiUrl: desk.apiUrl, tokenRef: desk.tokenRef }, m, ...withApp(m, pth, body, app), o);
     let verdict = "no-desk";
     if (desk && cache.desk?.up === true && cache.desk.ownerQueue === false) verdict = "old"; // health said: no owner_queue capability
     else if (desk) {
-      const target = { apiUrl: desk.apiUrl, tokenRef: cfg.tokenRef };
       const started = Date.now();
       const options = cache.desk?.ownerOptions === true ? questionOptions(input.tool_input) : undefined; // never to a desk that did not advertise owner_options
       const body = { session_id: sessionId, text, kind: "question" };
-      let r = call(target, "POST", "/v1/tickets/wait", options ? { ...body, options } : body, { timeoutMs: MIRROR_TIMEOUT_MS, hardMs: MIRROR_HARD_MS });
+      let r = dcall("POST", "/v1/tickets/wait", options ? { ...body, options } : body, { timeoutMs: MIRROR_TIMEOUT_MS, hardMs: MIRROR_HARD_MS });
       if (options && r.kind === "http" && r.status === 400) { // e.g. secret_in_detail: retry once without options, inside the same 1.5 s cap
         const left = MIRROR_HARD_MS - (Date.now() - started);
-        r = left > 100 ? call(target, "POST", "/v1/tickets/wait", body, { timeoutMs: Math.min(MIRROR_TIMEOUT_MS, left), hardMs: left }) : r;
+        r = left > 100 ? dcall("POST", "/v1/tickets/wait", body, { timeoutMs: Math.min(MIRROR_TIMEOUT_MS, left), hardMs: left }) : r;
       }
       verdict = r.kind === "ok" ? "waiting" : r.kind;
     }
@@ -132,10 +145,10 @@ export function run(input, deps = {}) {
   if (event === "PostToolUse" || event === "UserPromptSubmit") {
     let c = cache;
     if (event === "PostToolUse" && input?.tool_name === "AskUserQuestion" && ["waiting", "down"].includes(cache.ownerWait)) { // "down" may be a timeout after the desk got it
-      const desk = (deps.desk ?? resolveDesk)(cfg.main);
+      const sv = (deps.serving ?? resolveServing)(cfg);
       let verdict = "no-desk";
-      if (desk && cfg.tokenRef) {
-        const r = call({ apiUrl: desk.apiUrl, tokenRef: cfg.tokenRef }, "POST", "/v1/tickets/unwait", { session_id: sessionId }, { timeoutMs: MIRROR_TIMEOUT_MS, hardMs: MIRROR_HARD_MS });
+      if (sv.ok && !cache.desk?.silent) {
+        const r = call({ apiUrl: sv.apiUrl, tokenRef: sv.tokenRef }, "POST", ...withApp("POST", "/v1/tickets/unwait", { session_id: sessionId }, cache.desk?.sendApp), { timeoutMs: MIRROR_TIMEOUT_MS, hardMs: MIRROR_HARD_MS });
         verdict = r.kind === "ok" ? "cleared" : r.kind;
       }
       c = { ...cache, ownerWait: null };
@@ -160,10 +173,10 @@ export function run(input, deps = {}) {
 
   if (event === "SessionEnd") {
     if (!cache.ticket?.task_ref) return { out: null };
-    const desk = (deps.desk ?? resolveDesk)(cfg.main);
+    const sv = (deps.serving ?? resolveServing)(cfg);
     let verdict = "no-desk";
-    if (desk && cfg.tokenRef) {
-      const r = call({ apiUrl: desk.apiUrl, tokenRef: cfg.tokenRef }, "POST", "/v1/tickets/unbind", { session_id: sessionId, reason: "session-end" }, { timeoutMs: END_TIMEOUT_MS });
+    if (sv.ok && !cache.desk?.silent) {
+      const r = call({ apiUrl: sv.apiUrl, tokenRef: sv.tokenRef }, "POST", ...withApp("POST", "/v1/tickets/unbind", { session_id: sessionId, reason: "session-end" }, cache.desk?.sendApp), { timeoutMs: END_TIMEOUT_MS });
       verdict = r.kind === "ok" ? "unbound" : r.kind;
       if (r.kind === "ok") writeCache(cfg.main, sessionId, { ...cache, ticket: null, writesSinceLog: 0 }, now);
     }

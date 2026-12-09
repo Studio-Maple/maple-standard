@@ -3,9 +3,10 @@
 // is reached ONLY through the maple-secret wrapper + client.mjs, so this file never touches a credential.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { projectConfig } from "../../hooks/guards/project.mjs";
+import { readDesk, resolveIntent } from "../docs/lib/intent.mjs";
 
 const SECRET = fileURLToPath(new URL("../secrets/maple-secret.mjs", import.meta.url));
 const CLIENT = fileURLToPath(new URL("./client.mjs", import.meta.url));
@@ -81,22 +82,70 @@ const isLoopback = (u) => {
   }
 };
 
-/** The local desk whose project root is `main`: { apiUrl } or null (no match, unreadable file, or a non-loopback url). */
-export function resolveDesk(main, env = process.env) {
+const registryEntries = (env) => {
   const file = env.MAPLE_DESKS_JSON || resolve(env.LOCALAPPDATA || "", "MapleLens", "desks.json");
-  let entries;
   try {
     const data = JSON.parse(readFileSync(file, "utf8"));
-    entries = Array.isArray(data) ? data : data.desks ?? data.entries ?? Object.values(data);
+    const entries = Array.isArray(data) ? data : data.desks ?? data.entries ?? Object.values(data);
+    return Array.isArray(entries) ? entries.filter((e) => e?.kind === "local" && typeof e.stateDir === "string" && typeof e.apiUrl === "string" && isLoopback(e.apiUrl)) : [];
   } catch {
-    return null;
+    return [];
   }
-  if (!Array.isArray(entries)) return null;
-  for (const e of entries) {
-    if (e?.kind !== "local" || typeof e.stateDir !== "string" || typeof e.apiUrl !== "string") continue;
-    if (lc(dirname(dirname(resolve(e.stateDir)))) === lc(main) && isLoopback(e.apiUrl)) return { apiUrl: e.apiUrl.replace(/\/+$/, ""), tenant: e.tenant ?? null };
-  }
+};
+const entryRoot = (e) => dirname(dirname(resolve(e.stateDir)));
+const entryUrl = (e) => e.apiUrl.replace(/\/+$/, "");
+const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+/** The board source key a desk uses for an app: lowercase letters and digits only ("Smart Memorial" -> "smartmemorial"). */
+export const appKey = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** The local desk whose project root is `main`: { apiUrl, tenant, app, root } or null (no match, unreadable file, or a non-loopback url). */
+export function resolveDesk(main, env = process.env) {
+  for (const e of registryEntries(env)) if (lc(entryRoot(e)) === lc(main)) return { apiUrl: entryUrl(e), tenant: e.tenant ?? null, app: e.app ?? null, root: entryRoot(e) };
   return null;
+}
+
+/**
+ * The desk that serves this project, from files only (desks registry + each desk's .maplelens/desk.json):
+ *   1. a desk of its own (registry entry rooted at the project's main checkout) always wins; token ref = maplework.writeTokenRef
+ *      if set, else that desk's `localWriteCredential`;
+ *   2. else a shared desk: one whose `floor.sources[]` lists this project, matched by intent folder (resolveIntent), by the
+ *      source's projectDir, or by app key = intent folder name. Token ref = that desk's `localWriteCredential`.
+ * Returns { ok: true, apiUrl, tokenRef, shared, appKey } or { ok: false, reason: "no-desk" | "no-token", intentFolder }.
+ */
+export function resolveServing(cfg, env = process.env) {
+  const intent = resolveIntent(cfg.main);
+  const intentFolder = intent ? basename(intent.dir) : null;
+  const own = resolveDesk(cfg.main, env);
+  if (own) {
+    const dj = readDesk(own.root);
+    const tokenRef = cfg.tokenRef ?? str(dj?.localWriteCredential);
+    if (!tokenRef) return { ok: false, reason: "no-token", intentFolder };
+    return { ok: true, apiUrl: own.apiUrl, tokenRef, shared: false, appKey: appKey(dj?.app ?? own.app) || null };
+  }
+  for (const e of registryEntries(env)) {
+    const root = entryRoot(e);
+    const dj = readDesk(root);
+    const sources = Array.isArray(dj?.floor?.sources) ? dj.floor.sources : [];
+    for (const s of sources) {
+      const folder = str(s?.intentFolder);
+      const sameIntent = intent && str(s?.intentRepo) && folder && lc(resolve(root, s.intentRepo, folder)) === lc(intent.dir);
+      const sameDir = str(s?.projectDir) && lc(resolve(root, s.projectDir)) === lc(cfg.main);
+      const sameApp = intentFolder && appKey(s?.app) === appKey(intentFolder);
+      if (!(sameIntent || sameDir || sameApp) || !appKey(s?.app)) continue;
+      const tokenRef = str(dj?.localWriteCredential);
+      if (!tokenRef) return { ok: false, reason: "no-token", intentFolder };
+      return { ok: true, apiUrl: entryUrl(e), tokenRef, shared: true, appKey: appKey(s.app) };
+    }
+  }
+  return { ok: false, reason: "no-desk", intentFolder };
+}
+
+/** Adds `app` to a desk call: a query param on GET, a body field on POST. No app = the call means the desk's own source. */
+export function withApp(method, path, body, app) {
+  if (!app) return [path, body];
+  if (method === "GET") return [`${path}${path.includes("?") ? "&" : "?"}app=${encodeURIComponent(app)}`, body];
+  return [path, { ...(body ?? {}), app }];
 }
 
 const safe = (id) => String(id).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80);

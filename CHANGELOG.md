@@ -5,6 +5,15 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-09
+
+Plugin v0.32.0: session tickets work for projects with no desk of their own.
+
+- **Shared-desk routing.** `resolveServing` (`scripts/tickets/lib.mjs`) picks the desk for a project: a registry desk rooted at the project still wins (token ref = `maplework.writeTokenRef` if set, else that desk's `localWriteCredential`); otherwise the first local desk whose `.maplelens/desk.json` `floor.sources[]` lists the project, matched by intent folder (`resolveIntent`), the source `projectDir`, or app key = intent folder name. The token ref is the serving desk's own `localWriteCredential`: a consuming project never sets `writeTokenRef`.
+- **`app` on every call.** The board source key (lowercase letters and digits) goes as `?app=` on GETs and an `app` body field on POSTs (bind, new, log, done, wait, unwait, current), only when the desk's `/v1/tickets/health` lists it in `apps`. A shared desk whose health has no `apps` (older desk) or does not list the key: hooks silent, the CLI prints one line. `400 unknown_app` / `wrong_app` / `use_own_desk` are printed by the CLI; hooks fail open silently.
+- **Silence.** No desk serves the project (or the desk has no write credential): SessionStart, the guard and the other hooks emit nothing (the "set writeTokenRef" nag is gone); `/ticket` prints `no desk serves this project (intent folder X)`.
+- Doc: `docs/session-tickets.md`. Tests: `tickets.test.mjs` (six new shared-desk cases).
+
 ## [0.31.1] - 2026-12-09
 
 Plugin v0.31.1: the land queue now tells a failed lander why.

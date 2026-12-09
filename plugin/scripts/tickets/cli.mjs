@@ -10,7 +10,7 @@
 // Exit 0 ok, 1 desk refused / not available, 2 usage.
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { callDesk, loadTickets, logEvent, readCache, resolveDesk, taskRefOf, writeCache } from "./lib.mjs";
+import { callDesk, loadTickets, logEvent, readCache, resolveServing, taskRefOf, withApp, writeCache } from "./lib.mjs";
 
 const USAGE = 'usage: /ticket [T###] | new "<title>" | log "<what was done>" | done';
 
@@ -28,18 +28,23 @@ export function main(argv, { env = process.env, now = new Date(), call = callDes
   const cwd = o.cwd ? resolve(o.cwd) : process.cwd();
   const cfg = loadTickets(cwd);
   if (!cfg) return out(1, "tickets are off or this folder has no maple.config.json");
-  if (!cfg.tokenRef) return out(1, "desk not configured: set maplework.writeTokenRef in maple.config.json (docs/session-tickets.md)");
-  const desk = resolveDesk(cfg.main, env);
-  if (!desk) return out(1, "no desk for this repo (no local entry in the MapleLens desks file)");
-  const target = { apiUrl: desk.apiUrl, tokenRef: cfg.tokenRef };
+  const serving = resolveServing(cfg, env);
+  if (!serving.ok) return out(1, serving.reason === "no-token" ? "the desk for this project has no write credential (localWriteCredential in its desk.json)" : `no desk serves this project (intent folder ${serving.intentFolder ?? "none configured"})`);
+  const target = { apiUrl: serving.apiUrl, tokenRef: serving.tokenRef };
   const cache = readCache(cfg.main, sessionId);
+  // `app` (the board source key) goes on every ticket call, but only when the desk's health lists it (older desks have no `apps`).
+  let app = null;
+  let health = null;
+  const dc = (method, path, body, opts) => call(target, method, ...withApp(method, path, body, app).slice(0, 2), opts);
   const save = (patch) => writeCache(cfg.main, sessionId, { ...cache, ...patch }, now);
   const ev = (kind, extra = {}) => logEvent(cfg, { sessionId, kind, ...extra }, now);
   const asError = (r) => {
     if (r.kind === "old") return out(1, "the desk does not know tickets yet (404): restart it on newer code");
     if (r.kind === "down") return out(1, "the desk is not reachable");
-    if (r.kind === "no-credential") return out(1, `credential "${cfg.tokenRef}" is not stored (maple-secret)`);
-    return out(1, `${r.body?.error ?? r.status}: ${r.body?.message ?? "the desk refused"}`);
+    if (r.kind === "no-credential") return out(1, `credential "${serving.tokenRef}" is not stored (maple-secret)`);
+    if (r.body?.error === "use_own_desk") return out(1, "use_own_desk: the desk says this project has its own desk, but none is registered here");
+    const known = Array.isArray(r.body?.apps) ? ` (known apps: ${r.body.apps.join(", ")})` : Array.isArray(r.body?.known) ? ` (known apps: ${r.body.known.join(", ")})` : "";
+    return out(1, `${r.body?.error ?? r.status}: ${r.body?.message ?? "the desk refused"}${known}`);
   };
   const bound = (t) => `#${String(t.task_ref).replace(/^#/, "")}`;
 
@@ -47,15 +52,26 @@ export function main(argv, { env = process.env, now = new Date(), call = callDes
   const cmd = first.toLowerCase();
   const text = args.join(" ").trim();
 
+  if (serving.appKey) {
+    health = Array.isArray(cache.desk?.apps) ? { apps: cache.desk.apps } : null;
+    if (!health) {
+      const h = call(target, "GET", "/v1/tickets/health", undefined, { timeoutMs: 3000, env });
+      if (h.kind !== "ok") return asError(h);
+      health = { apps: Array.isArray(h.body?.apps) ? h.body.apps : null };
+    }
+    if (health.apps?.includes(serving.appKey)) app = serving.appKey;
+    else if (serving.shared) return out(1, health.apps ? `the serving desk does not list this project (app "${serving.appKey}"); it knows: ${health.apps.join(", ") || "none"}` : "the serving desk does not support other apps yet (restart it on newer code)");
+  }
+
   if (cmd === "show") {
-    const r = call(target, "GET", `/v1/tickets/current?session_id=${encodeURIComponent(sessionId)}`, undefined, { timeoutMs: 3000, env });
+    const r = dc("GET", `/v1/tickets/current?session_id=${encodeURIComponent(sessionId)}`, undefined, { timeoutMs: 3000, env });
     if (r.kind !== "ok") return cache.ticket ? out(0, `ticket (cached, desk unavailable): ${bound(cache.ticket)}`) : asError(r);
     const t = r.body?.ticket ?? null;
     save({ ticket: t, ...(t ? { lastLogAt: t.lastLogAt ?? t.last_log_at ?? cache.lastLogAt } : { writesSinceLog: 0, lastLogAt: null }) });
     return out(0, t ? `ticket: ${bound(t)} (open since ${t.opened_at}); ${cache.writesSinceLog} change(s) since the last log` : 'no ticket: bind one with /ticket T### or /ticket new "title"');
   }
   if (cmd === "done" || cmd === "unbind") {
-    const r = call(target, "POST", "/v1/tickets/unbind", { session_id: sessionId, reason: text || "done" }, { timeoutMs: 3000, env });
+    const r = dc("POST", "/v1/tickets/unbind", { session_id: sessionId, reason: text || "done" }, { timeoutMs: 3000, env });
     if (r.kind !== "ok") return asError(r);
     save({ ticket: null, writesSinceLog: 0, lastLogAt: null, lastNudgeAt: null });
     ev("unbind", { task_ref: r.body?.ticket?.task_ref ?? null });
@@ -64,7 +80,7 @@ export function main(argv, { env = process.env, now = new Date(), call = callDes
   if (cmd === "log") {
     if (!text) return out(2, `log needs text. ${USAGE}`);
     if (text.length > 1000) return out(2, "log text is limited to 1000 characters");
-    const r = call(target, "POST", "/v1/tickets/log", { session_id: sessionId, text }, { timeoutMs: 3000, env });
+    const r = dc("POST", "/v1/tickets/log", { session_id: sessionId, text }, { timeoutMs: 3000, env });
     if (r.kind === "http" && r.status === 409 && r.body?.error === "no_active_ticket") {
       save({ ticket: null });
       return out(1, 'no open ticket on the desk: bind first with /ticket T### or /ticket new "title"');
@@ -76,7 +92,7 @@ export function main(argv, { env = process.env, now = new Date(), call = callDes
   }
   if (cmd === "new") {
     if (!text) return out(2, `new needs a title. ${USAGE}`);
-    const r = call(target, "POST", "/v1/tickets/tasks", { title: text, bind: true, session_id: sessionId }, { timeoutMs: 5000, env });
+    const r = dc("POST", "/v1/tickets/tasks", { title: text, bind: true, session_id: sessionId }, { timeoutMs: 5000, env });
     if (r.kind !== "ok") return asError(r);
     const t = r.body?.ticket ?? { task_ref: r.body?.task_ref };
     save({ ticket: t, writesSinceLog: 0, lastLogAt: now.toISOString(), lastNudgeAt: null });
@@ -86,7 +102,7 @@ export function main(argv, { env = process.env, now = new Date(), call = callDes
 
   const ref = taskRefOf(first);
   if (!ref) return out(2, `unknown argument "${first}". ${USAGE}`);
-  const r = call(target, "POST", "/v1/tickets", { session_id: sessionId, task_ref: ref }, { timeoutMs: 3000, env });
+  const r = dc("POST", "/v1/tickets", { session_id: sessionId, task_ref: ref }, { timeoutMs: 3000, env });
   if (r.kind !== "ok") return asError(r);
   const t = r.body?.ticket;
   if (!t) return out(1, "the desk answered without a ticket");
