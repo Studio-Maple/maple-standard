@@ -23,6 +23,7 @@ stale vs. what the generator would produce). Anything outside the markers
 is untouched by the generator.
 
 <!-- catalog:begin -->
+- [[boot-resume]] — after a reboot the owner's Telegram bridges start by themselves and a boot marker lets a scheduled task send the PMs a resume notice. Scripts, local config, the logon task.
 - [[chapter-end]] — how a long session survives compaction - the 380K-token trigger hook, the always-on PreCompact checkpoint file, and /session-end chapter mode, with how context size is measured and where it is inaccurate.
 - [[claimed-green]] — opt-in beta Stop hook that compares a session's "gate X is green" claims with the gate ledger for the current HEAD: config, detection rules and limits, ledger and event formats, warn vs block.
 - [[decisions]] — decision ledger (`D###` entries, newest first). Check before re-litigating anything.

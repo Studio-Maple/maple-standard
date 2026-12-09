@@ -562,8 +562,9 @@ export function validateConfig(config) {
     if (!isPlainObject(mw)) {
       errors.push("maplework: must be an object");
     } else {
-      checkNoExtraKeys(mw, ["tickets", "writeTokenRef"], "maplework", errors);
+      checkNoExtraKeys(mw, ["tickets", "writeTokenRef", "heartbeatMinutes"], "maplework", errors);
       if (mw.tickets !== undefined && !["off", "warn", "block"].includes(mw.tickets)) errors.push("maplework.tickets: must be \"off\", \"warn\" or \"block\"");
+      if (mw.heartbeatMinutes !== undefined && !(Number.isInteger(mw.heartbeatMinutes) && mw.heartbeatMinutes >= 1)) errors.push("maplework.heartbeatMinutes: must be a whole number of minutes, 1 or more (default 50)");
       if (mw.writeTokenRef !== undefined && !isNonEmptyString(mw.writeTokenRef)) errors.push("maplework.writeTokenRef: must be a non-empty string (Credential Manager target name)");
     }
   }

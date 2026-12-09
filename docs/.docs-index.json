@@ -4,6 +4,32 @@
   "description": "Machine-readable map of docs/**/*.md preambles (OKF v0.1 frontmatter or legacy prose — docs/decisions.md D010). Regenerate after any preamble/description change: run this script (or check-docs-drift.mjs --fix).",
   "files": [
     {
+      "path": "docs/boot-resume.md",
+      "title": "Boot resume (logon task)",
+      "topic": "root",
+      "audience": "the owner and any agent wiring or debugging the boot task",
+      "authoritative_for": [
+        "boot-resume.mjs",
+        "boot-check.mjs",
+        "install-boot-task.mjs",
+        "boot.json",
+        "boot-state.json",
+        "the MapleBootResume logon task"
+      ],
+      "anchor_type": "code",
+      "anchor_paths": [
+        "plugin/scripts/boot/lib.mjs",
+        "plugin/scripts/boot/boot-resume.mjs",
+        "plugin/scripts/boot/boot-check.mjs",
+        "plugin/scripts/boot/install-boot-task.mjs",
+        "plugin/scripts/hooks/boot.test.mjs"
+      ],
+      "related": [
+        "decisions",
+        "telegram-bridges"
+      ]
+    },
+    {
       "path": "docs/chapter-end.md",
       "title": "Chapter-end (context trigger, PreCompact checkpoint, /session-end chapter)",
       "topic": "root",

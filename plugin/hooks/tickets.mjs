@@ -6,13 +6,47 @@
 //   Stop          bound session with changes since its last log -> block the stop once ("Log what you did on your ticket");
 //                 warn mode: systemMessage only. stop_hook_active (already continued once) -> allow.
 //   SessionEnd    unbind (best effort, short timeout).
+//   PostToolUse / UserPromptSubmit
+//                 progress heartbeat (D097): a held ticket with no /ticket log for maplework.heartbeatMinutes (default 50)
+//                 -> a nudge, at most once per 10 min. Local cache only, never the network.
+//   PreToolUse / PostToolUse on AskUserQuestion
+//                 owner-question mirror (D097): wait / unwait on the desk, tight timeout, fail open, question text only.
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { callDesk, loadTickets, logEvent, readCache, resolveDesk, writeCache } from "../scripts/tickets/lib.mjs";
 
 export const HEALTH_TIMEOUT_MS = 1500;
 export const END_TIMEOUT_MS = 1500;
+export const NUDGE_THROTTLE_MS = 10 * 60000;
+export const MIRROR_TIMEOUT_MS = 1000; // desk request
+export const MIRROR_HARD_MS = 1500; // whole call, secret-wrapper start included: the question is never held longer
+export const QUESTION_MAX = 192;
 export const LOG_REASON = 'Log what you did on your ticket: /ticket log "..."';
+
+const refOf = (t) => `#${String(t.task_ref).replace(/^#/, "")}`;
+
+/** The first question of an AskUserQuestion input, trimmed to QUESTION_MAX; "" when there is none. Never the answers. */
+export function questionText(toolInput) {
+  const q = Array.isArray(toolInput?.questions) ? toolInput.questions[0] : null;
+  const text = typeof q?.question === "string" ? q.question : typeof toolInput?.question === "string" ? toolInput.question : "";
+  return text.replace(/\s+/g, " ").trim().slice(0, QUESTION_MAX);
+}
+
+/** Heartbeat. Returns the nudge text (and stamps lastNudgeAt) when the held ticket is overdue and not nudged in the last 10 min. */
+export function heartbeatNudge(cfg, sessionId, cache, now) {
+  if (!cache.ticket?.task_ref) return null;
+  const base = Date.parse(cache.lastLogAt ?? cache.ticket.opened_at ?? "");
+  if (Number.isNaN(base)) {
+    writeCache(cfg.main, sessionId, { ...cache, lastLogAt: now.toISOString() }, now); // no clock yet: start it now
+    return null;
+  }
+  const idle = now.getTime() - base;
+  if (idle < cfg.heartbeatMs) return null;
+  const last = Date.parse(cache.lastNudgeAt ?? "");
+  if (!Number.isNaN(last) && now.getTime() - last < NUDGE_THROTTLE_MS) return null;
+  writeCache(cfg.main, sessionId, { ...cache, lastNudgeAt: now.toISOString() }, now);
+  return `Ticket ${refOf(cache.ticket)} has had no progress log for ${Math.floor(idle / 60000)} min. Log one now: /ticket log "<what you did, what's next>"`;
+}
 
 /** Core. Returns { out } (hook JSON or null). `deps`: now(), call(target, method, path, body, opts), desk(main). */
 export function run(input, deps = {}) {
@@ -40,11 +74,48 @@ export function run(input, deps = {}) {
     if (r.kind === "old") return problem("old", `the desk at ${desk.apiUrl} does not know tickets yet (restart it on newer code)`);
     if (r.kind === "no-credential") return problem("no-credential", `credential "${cfg.tokenRef}" is not stored`);
     if (r.kind !== "ok") return problem("down", `the desk at ${desk.apiUrl} is not reachable`);
-    writeCache(cfg.main, sessionId, { ...cache, desk: { up: true, apiUrl: desk.apiUrl, app: r.body?.app ?? null, checkedAt: now.toISOString() } }, now);
+    writeCache(cfg.main, sessionId, { ...cache, desk: { up: true, apiUrl: desk.apiUrl, app: r.body?.app ?? null, ownerQueue: Number(r.body?.owner_queue) === 1, checkedAt: now.toISOString() } }, now);
     ev("session-start", { desk: "up", app: r.body?.app ?? null });
     const held = cache.ticket?.task_ref ? ` This session already holds ${cache.ticket.task_ref}.` : "";
     const ctx = `Session tickets (${cfg.mode} mode): the desk${r.body?.app ? ` for ${r.body.app}` : ""} at ${desk.apiUrl} is up.${held} Bind a ticket before changing anything: /ticket T### or /ticket new "title". Switch tickets when you move to another task; log what you did with /ticket log "...".`;
     return { out: { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: ctx } } };
+  }
+
+  if (event === "PreToolUse") {
+    if (input?.tool_name !== "AskUserQuestion" || !cache.ticket?.task_ref || !cfg.tokenRef) return { out: null };
+    const text = questionText(input.tool_input);
+    const desk = (deps.desk ?? resolveDesk)(cfg.main);
+    let verdict = "no-desk";
+    if (desk && cache.desk?.up === true && cache.desk.ownerQueue === false) verdict = "old"; // health said: no owner_queue capability
+    else if (desk) {
+      const r = call({ apiUrl: desk.apiUrl, tokenRef: cfg.tokenRef }, "POST", "/v1/tickets/wait", { session_id: sessionId, text, kind: "question" }, { timeoutMs: MIRROR_TIMEOUT_MS, hardMs: MIRROR_HARD_MS });
+      verdict = r.kind === "ok" ? "waiting" : r.kind;
+    }
+    writeCache(cfg.main, sessionId, { ...cache, ownerWait: verdict }, now);
+    ev("owner-wait", { task_ref: cache.ticket.task_ref, verdict });
+    return { out: null };
+  }
+
+  if (event === "PostToolUse" || event === "UserPromptSubmit") {
+    let c = cache;
+    if (event === "PostToolUse" && input?.tool_name === "AskUserQuestion" && ["waiting", "down"].includes(cache.ownerWait)) { // "down" may be a timeout after the desk got it
+      const desk = (deps.desk ?? resolveDesk)(cfg.main);
+      let verdict = "no-desk";
+      if (desk && cfg.tokenRef) {
+        const r = call({ apiUrl: desk.apiUrl, tokenRef: cfg.tokenRef }, "POST", "/v1/tickets/unwait", { session_id: sessionId }, { timeoutMs: MIRROR_TIMEOUT_MS, hardMs: MIRROR_HARD_MS });
+        verdict = r.kind === "ok" ? "cleared" : r.kind;
+      }
+      c = { ...cache, ownerWait: null };
+      writeCache(cfg.main, sessionId, c, now);
+      ev("owner-unwait", { task_ref: cache.ticket?.task_ref ?? null, verdict });
+    } else if (event === "PostToolUse" && input?.tool_name === "AskUserQuestion" && cache.ownerWait) {
+      c = { ...cache, ownerWait: null }; // the wait never reached the desk: nothing to clear
+      writeCache(cfg.main, sessionId, c, now);
+    }
+    const nudge = heartbeatNudge(cfg, sessionId, c, now);
+    if (!nudge) return { out: null };
+    ev("heartbeat-nudge", { task_ref: c.ticket.task_ref });
+    return { out: { systemMessage: `tickets: ${nudge}`, hookSpecificOutput: { hookEventName: event, additionalContext: nudge } } };
   }
 
   if (event === "Stop") {

@@ -122,13 +122,17 @@ try {
   t("hooks.json: ONE PreToolUse command (the dispatcher), scrub-secrets on PostToolUse, nothing else per-turn but the chapter hooks (D092) and the opt-in beta hooks (claimed-green + proactivity + heartbeat Stop, heartbeat bye on SessionEnd, reminder delivery + heartbeat on SessionStart/UserPromptSubmit)", () => {
     const h = JSON.parse(readFileSync(join(HERE, "..", "..", "hooks", "hooks.json"), "utf8")).hooks;
     const cmds = (ev) => (h[ev] ?? []).flatMap((e) => e.hooks.map((x) => x.command));
-    assert.equal(cmds("PreToolUse").length, 1);
+    assert.equal(cmds("PreToolUse").length, 2); // the dispatcher + the owner-question mirror (D097), AskUserQuestion only
     assert.match(cmds("PreToolUse")[0], /hooks\/guard\.mjs/);
+    assert.equal(h.PreToolUse[1].matcher, "AskUserQuestion");
+    assert.match(cmds("PreToolUse")[1], /tickets[.]mjs/);
     assert.match(h.PreToolUse[0].matcher, /Bash\|PowerShell/);
     assert.match(h.PreToolUse[0].matcher, /mcp__/);
-    assert.equal(cmds("PostToolUse").length, 1);
+    assert.equal(cmds("PostToolUse").length, 2);
     assert.match(cmds("PostToolUse")[0], /scrub-secrets/);
     assert.match(h.PostToolUse[0].matcher, /PowerShell/);
+    assert.match(cmds("PostToolUse")[1], /tickets[.]mjs/); // D097: ticket heartbeat + owner-question unwait; no matcher, local cache only
+    assert.equal(h.PostToolUse[1].matcher, undefined);
     assert.equal(cmds("Stop").length, 4); // claimed-green (D088) + proactivity (D089) + heartbeat (D090): opt-in betas, inert without their config keys
     assert.match(cmds("Stop")[0], /hooks\/claimed-green\.mjs/);
     assert.match(cmds("Stop")[1], /hooks\/proactivity\.mjs/);
@@ -138,11 +142,11 @@ try {
     assert.match(cmds("SessionEnd")[0], /hooks\/heartbeat\.mjs/);
     assert.match(cmds("SessionEnd")[1], /tickets[.]mjs/); // session tickets: unbind
     for (const ev of ["SessionStart", "UserPromptSubmit"]) {
-      assert.equal(cmds(ev).length, ev === "SessionStart" ? 4 : 3); // + the chapter trigger (per prompt / per session, never per tool call)
+      assert.equal(cmds(ev).length, 4); // SessionStart: tickets health; UserPromptSubmit: tickets heartbeat (D097) // + the chapter trigger (per prompt / per session, never per tool call)
       assert.match(cmds(ev)[0], /hooks\/reminder-delivery\.mjs/);
       assert.match(cmds(ev)[1], /hooks\/heartbeat\.mjs/);
       assert.match(cmds(ev)[2], /hooks\/chapter-trigger\.mjs/); // chapter-end (D092)
-      if (ev === "SessionStart") assert.match(cmds(ev)[3], /tickets[.]mjs/); // session tickets: desk health + bind hint
+      assert.match(cmds(ev)[3], /tickets[.]mjs/); // session tickets: desk health + bind hint / heartbeat
     }
     assert.deepEqual(cmds("PreCompact").length, 1); // the checkpoint hook (D092)
     assert.deepEqual(Object.keys(h).sort(), ["PostToolUse", "PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "SubagentStop", "UserPromptSubmit"]);

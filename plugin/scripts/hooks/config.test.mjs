@@ -134,10 +134,12 @@ await t("maplework block validates: tickets mode enum, writeTokenRef string, no 
   const bad = (m) => validateConfig({ ...base, maplework: m }).join(String.fromCharCode(10));
   assert.match(bad({ tickets: "strict" }), /maplework.tickets/);
   assert.match(bad({ writeTokenRef: "" }), /maplework.writeTokenRef/);
+  assert.deepEqual(validateConfig({ ...base, maplework: { heartbeatMinutes: 30 } }), []);
+  for (const v of [0, -5, 1.5, "50"]) assert.match(bad({ heartbeatMinutes: v }), /maplework.heartbeatMinutes/);
   assert.ok(bad({ extra: 1 }).length > 0);
   assert.ok(validateConfig({ ...base, maplework: "x" }).length > 0);
   const schema = JSON.parse(readFileSync(join(HERE, "..", "..", "schema", "maple.config.schema.json"), "utf8")).properties.maplework;
-  assert.deepEqual(Object.keys(schema.properties).sort(), ["tickets", "writeTokenRef"]);
+  assert.deepEqual(Object.keys(schema.properties).sort(), ["heartbeatMinutes", "tickets", "writeTokenRef"]);
 });
 
 await t("heartbeat block validates: https url (http only localhost), credential required, roles non-empty, no unknown keys", () => {

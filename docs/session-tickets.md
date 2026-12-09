@@ -3,7 +3,7 @@ type: guide
 title: Session tickets (/ticket + ticket hooks)
 description: every session holds a ticket for a board task before it changes anything, takes a new ticket when it moves to another task, and logs what it did; the desk keeps the work log. Config keys, modes, hooks, events and the warn-to-block plan.
 tags: [hooks, commands, beta, tickets, desk]
-timestamp: 2026-12-08
+timestamp: 2026-12-09
 audience: the owner and anyone enabling it in a project, or reading its events to decide when to move from warn to block
 authoritative_for: [the /ticket command, the maplework config block, the ticket guard and hooks, the ticket cache and events, the desk client]
 code: [plugin/commands/ticket.md, plugin/scripts/tickets/cli.mjs, plugin/scripts/tickets/client.mjs, plugin/scripts/tickets/lib.mjs, plugin/hooks/tickets.mjs, plugin/hooks/guards/ticket-guard.mjs, plugin/hooks/guard.mjs, plugin/hooks/hooks.json, plugin/scripts/hooks/tickets.test.mjs]
@@ -26,7 +26,7 @@ plugin is the session side. The desk contract (routes, errors, which desk a repo
 |---|---|
 | `/ticket T913` | bind to that task (or switch to it; same task again is a no-op) |
 | `/ticket new "title"` | create a task from the title and bind |
-| `/ticket log "what was done"` | append a progress note (1-1000 chars) to the open ticket |
+| `/ticket log "what was done"` | append a progress note (1-1000 chars) to the open ticket; resets the heartbeat clock |
 | `/ticket` | show the current ticket |
 | `/ticket done` | unbind |
 
@@ -36,10 +36,11 @@ worktree). The hooks read only that cache; nothing on the tool hot path touches 
 ## Config (`maple.config.json`)
 
 ```json
-"maplework": { "tickets": "warn", "writeTokenRef": "<Credential Manager target of the desk WRITE token>" }
+"maplework": { "tickets": "warn", "heartbeatMinutes": 50, "writeTokenRef": "<Credential Manager target of the desk WRITE token>" }
 ```
 
 - `tickets`: `off` | `warn` (default) | `block`. Absent block = `warn`.
+- `heartbeatMinutes`: whole minutes, default 50 (D097): the progress heartbeat threshold below.
 - `writeTokenRef`: never read by the hooks. The desk client runs through `maple-secret run --env MAPLELENS_WRITE_TOKEN=<ref>`
   and reads only that env var. **No ref = "desk not configured"**: SessionStart says so loudly, nothing blocks.
 - The desk is found from the repo (parent of the git common dir, so worktrees resolve) against the `kind: local`
@@ -59,10 +60,33 @@ worktree). The hooks read only that cache; nothing on the tool hot path touches 
   `stop_hook_active` or `warn` mode = `systemMessage` only.
 - **SessionEnd**: best-effort unbind (1.5 s).
 
+## Progress heartbeat (D097)
+
+A session holding a ticket must log at least every 50 min so the board never shows a stale status. The cache stores `lastLogAt`
+(set on bind, switch, `new` and every `/ticket log`; `/ticket` show prefers the desk's `last_log_at` when it returns one; a cache
+from before the upgrade falls back to the ticket's `opened_at`). `hooks/tickets.mjs` checks it on **PostToolUse** and
+**UserPromptSubmit**, from the cache only, no network: when `now - lastLogAt >= heartbeatMinutes` it emits `systemMessage` +
+`additionalContext` "Ticket #T... has had no progress log for N min. Log one now: /ticket log "<what you did, what's next>"",
+at most once per 10 min per session (`lastNudgeAt` in the cache). Stop is not used: its existing "log before stopping" check covers
+the end of a turn, and a turn-end nudge would reach the owner, not the model. Event `heartbeat-nudge`. The PostToolUse entry has no
+matcher, so this is one small node process per tool call.
+
+## Owner-question mirror (D097)
+
+When a session asks the owner something, the question lands in the board's owner queue and the task shows it waits on the owner.
+Hook entries on `AskUserQuestion` only. Desk routes (snake_case JSON, write token, loopback, through client.mjs):
+
+- PreToolUse: `POST /v1/tickets/wait` `{session_id, text, kind: "question"}`, `text` = the first question, one line, at most 192 chars.
+- PostToolUse: `POST /v1/tickets/unwait` `{session_id}` (only after a wait that reached, or may have reached, the desk).
+- Skipped without a call when the session holds no ticket, or when SessionStart's health answer lacked `owner_queue: 1` (older desk).
+- Hard cap 1.5 s for the whole call (secret wrapper start included); any 4xx / 5xx / timeout / network error fails open.
+  Events `owner-wait` and `owner-unwait` carry a `verdict` (`waiting`, `cleared`, `old`, `down`, `http`, `no-desk`, `no-credential`).
+- Never sent: the answers or options. Only the question text.
+
 ## Events
 
 `.maple/ticket-events.jsonl` (main checkout): `pretool` (verdict `warned` | `blocked` | `desk-unavailable`), `session-start`
-(desk `up` | `down` | `old` | `no-desk` | `unconfigured` | `no-credential`), `stop`, `session-end`, and the CLI's `bind`,
+(desk `up` | `down` | `old` | `no-desk` | `unconfigured` | `no-credential`), `stop`, `session-end`, `heartbeat-nudge`, `owner-wait`, `owner-unwait`, and the CLI's `bind`,
 `switch`, `new`, `log`, `unbind`.
 
 ## Warn to block plan

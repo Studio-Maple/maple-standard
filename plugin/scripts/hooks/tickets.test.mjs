@@ -24,7 +24,7 @@ const t = async (name, fn) => { await fn(); n++; console.log("ok - " + name); };
 const git = (cwd, ...a) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", cwd, ...a], { encoding: "utf8" });
 
 // ---- fake desk -------------------------------------------------------------------------------------------------------
-const desk = { tickets: new Map(), log: [], old: false, nextTask: 900, calls: [] };
+const desk = { tickets: new Map(), log: [], old: false, nextTask: 900, calls: [], waits: [], waitMode: "ok" };
 const server = createServer((req, res) => {
   let raw = "";
   req.on("data", (c) => (raw += c));
@@ -58,6 +58,12 @@ const server = createServer((req, res) => {
       if (!cur) return send(409, { error: "no_active_ticket", message: "no open ticket" });
       desk.log.push({ task_ref: cur.task_ref, text: b.text });
       return send(201, { entry: { task_ref: cur.task_ref, text: b.text } });
+    }
+    if (u.pathname === "/v1/tickets/wait" || u.pathname === "/v1/tickets/unwait") {
+      desk.waits.push({ path: u.pathname, body: b });
+      if (desk.waitMode === "404") return send(404, { error: "not_found" });
+      if (desk.waitMode === "slow") return setTimeout(() => send(200, { ok: true }), 4000);
+      return send(200, { ok: true });
     }
     if (u.pathname === "/v1/tickets/tasks") {
       const task_ref = `#T${desk.nextTask++}`;
@@ -312,6 +318,162 @@ try {
     assert.equal(x.stdout, "");
     x = await proc(HOOK, [], { cwd: r.root, env: r.env, input: "garbage" });
     assert.equal(x.code, 0);
+  });
+
+  // ---- D097: progress heartbeat ------------------------------------------------------------------------------------
+  const at = (min) => new Date(Date.parse("2026-12-09T10:00:00Z") + min * 60000);
+  const seedCache = (r, sid, c) => { mkdirSync(join(r.root, ".maple", "tickets"), { recursive: true }); writeFileSync(cachePath(r.root, sid), JSON.stringify(c)); };
+  const beat = (r, sid, min, event = "PostToolUse", extra = {}) => hookRun({ cwd: r.root, session_id: sid, hook_event_name: event, ...extra }, { now: () => at(min), call: call([]), desk: deskOf }).out;
+
+  await t("heartbeat: silent under 50 min, nudges at 50 with the minutes and the /ticket log text, on PostToolUse and UserPromptSubmit, never the network", () => {
+    const r = repo(CFG);
+    seedCache(r, "hb1", { ticket: { task_ref: "#T5" }, lastLogAt: at(0).toISOString() });
+    assert.equal(beat(r, "hb1", 49), null);
+    const net = [];
+    const out = hookRun({ cwd: r.root, session_id: "hb1", hook_event_name: "PostToolUse" }, { now: () => at(50), call: call(net), desk: deskOf }).out;
+    assert.deepEqual(net, [], "no desk call on the hot path");
+    assert.match(out.systemMessage, /Ticket #T5 has had no progress log for 50 min\. Log one now: \/ticket log "<what you did, what's next>"/);
+    assert.equal(out.hookSpecificOutput.hookEventName, "PostToolUse");
+    assert.match(out.hookSpecificOutput.additionalContext, /^Ticket #T5 has had no progress log for 50 min/);
+    seedCache(r, "hb2", { ticket: { task_ref: "#T5" }, lastLogAt: at(0).toISOString() });
+    assert.equal(beat(r, "hb2", 61, "UserPromptSubmit").hookSpecificOutput.hookEventName, "UserPromptSubmit");
+    assert.ok(eventsOf(r.root).some((e) => e.kind === "heartbeat-nudge"));
+  });
+
+  await t("heartbeat: at most once per 10 min per session, then again; /ticket log resets the clock; no ticket or unknown clock stays quiet", async () => {
+    const r = repo(CFG);
+    seedCache(r, "hb3", { ticket: { task_ref: "#T5" }, lastLogAt: at(0).toISOString() });
+    assert.ok(beat(r, "hb3", 50));
+    assert.equal(cacheOf(r.root, "hb3").lastNudgeAt, at(50).toISOString());
+    assert.equal(beat(r, "hb3", 55), null);
+    assert.equal(beat(r, "hb3", 59, "UserPromptSubmit"), null);
+    assert.match(beat(r, "hb3", 60).systemMessage, /for 60 min/);
+    await cli(r, "hb3", "T5");
+    await cli(r, "hb3", "log", "did it");
+    const c = cacheOf(r.root, "hb3");
+    assert.ok(c.lastLogAt && c.lastNudgeAt === null, "log sets lastLogAt and clears the throttle");
+    assert.equal(hookRun({ cwd: r.root, session_id: "hb3", hook_event_name: "PostToolUse" }, { now: () => new Date(), call: call([]), desk: deskOf }).out, null);
+    seedCache(r, "hb4", { ticket: null, lastLogAt: at(0).toISOString() });
+    assert.equal(beat(r, "hb4", 500), null);
+    seedCache(r, "hb5", { ticket: { task_ref: "#T5" } });
+    assert.equal(beat(r, "hb5", 500), null, "no clock yet: starts it, does not nag");
+    assert.equal(cacheOf(r.root, "hb5").lastLogAt, at(500).toISOString());
+    assert.ok(beat(r, "hb5", 551));
+  });
+
+  await t("heartbeat: bind and switch stamp lastLogAt; the opened_at of a ticket bound before the upgrade is the fallback; show prefers the desk's lastLogAt", async () => {
+    const r = repo(CFG);
+    await cli(r, "hb6", "T5");
+    assert.ok(Date.now() - Date.parse(cacheOf(r.root, "hb6").lastLogAt) < 60000);
+    seedCache(r, "hb7", { ticket: { task_ref: "#T5", opened_at: at(0).toISOString() } });
+    assert.ok(beat(r, "hb7", 51), "old cache without lastLogAt falls back to opened_at");
+    const noCall = (target, method, path) => ({ kind: "ok", status: 200, body: { ticket: { task_ref: "#T5", opened_at: "2026-01-01T00:00:00Z", lastLogAt: "2026-12-09T09:00:00Z" } } });
+    const { main } = await import("../tickets/cli.mjs");
+    const res = main(["show", "--session", "hb8", "--cwd", r.root], { env: r.env, call: noCall, now: at(0) });
+    assert.equal(res.code, 0, res.stderr);
+    assert.equal(cacheOf(r.root, "hb8").lastLogAt, "2026-12-09T09:00:00Z");
+  });
+
+  await t("heartbeat: maplework.heartbeatMinutes is the threshold; tickets off = no heartbeat", () => {
+    const r = repo({ ...CFG, heartbeatMinutes: 20 });
+    seedCache(r, "hb9", { ticket: { task_ref: "#T5" }, lastLogAt: at(0).toISOString() });
+    assert.equal(beat(r, "hb9", 19), null);
+    assert.match(beat(r, "hb9", 20).systemMessage, /for 20 min/);
+    const off = repo({ tickets: "off", writeTokenRef: REF });
+    seedCache(off, "hb10", { ticket: { task_ref: "#T5" }, lastLogAt: at(0).toISOString() });
+    assert.equal(beat(off, "hb10", 500), null);
+  });
+
+  // ---- D097: owner-question mirror ---------------------------------------------------------------------------------
+  const ask = (answer) => ({ questions: [{ question: "Which database should we use?", header: "DB", options: [{ label: "A", description: "a" }, { label: "B", description: "b" }], multiSelect: false }], ...(answer ? { answers: answer } : {}) });
+  const pre = (r, sid, input, deps) => hookRun({ cwd: r.root, session_id: sid, hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: input }, deps);
+  const post = (r, sid, deps, resp = {}) => hookRun({ cwd: r.root, session_id: sid, hook_event_name: "PostToolUse", tool_name: "AskUserQuestion", tool_input: ask(), tool_response: resp }, deps);
+
+  await t("question mirror: PreToolUse posts {session, text} (first question, <=192 chars, kind question) to /v1/tickets/wait with a tight timeout; PostToolUse posts {session} to /unwait; answers are never sent", () => {
+    const r = repo(CFG);
+    seedCache(r, "q1", { ticket: { task_ref: "#T5" }, lastLogAt: new Date().toISOString() });
+    const log = [];
+    const opts = [];
+    const spy = (target, method, path, payload, o) => { opts.push(o); return call(log)(target, method, path, payload); };
+    const long = { questions: [{ question: "x".repeat(500) }, { question: "second question" }] };
+    assert.equal(pre(r, "q1", long, { call: spy, desk: deskOf }).out, null);
+    assert.deepEqual(log[0], { method: "POST", path: "/v1/tickets/wait", payload: { session_id: "q1", text: "x".repeat(192), kind: "question" } });
+    assert.ok(opts[0].hardMs <= 1500 && opts[0].timeoutMs <= 1500, "the question is never held more than ~1.5 s");
+    post(r, "q1", { call: spy, desk: deskOf }, { answers: { "Which database": "SECRET-ANSWER-TEXT" } });
+    assert.deepEqual(log[1], { method: "POST", path: "/v1/tickets/unwait", payload: { session_id: "q1" } });
+    assert.ok(!JSON.stringify(log).includes("SECRET-ANSWER-TEXT") && !JSON.stringify(eventsOf(r.root)).includes("SECRET-ANSWER-TEXT"));
+    assert.equal(cacheOf(r.root, "q1").ownerWait, null);
+    assert.deepEqual(eventsOf(r.root).filter((e) => e.kind.startsWith("owner-")).map((e) => [e.kind, e.verdict]), [["owner-wait", "waiting"], ["owner-unwait", "cleared"]]);
+  });
+
+  await t("question mirror: a desk whose health lacks owner_queue is not called (event verdict old); SessionStart caches the capability", () => {
+    const r = repo(CFG);
+    const log = [];
+    hookRun({ cwd: r.root, session_id: "q6", hook_event_name: "SessionStart" }, { call: call(log, "ok", { app: "D", owner_queue: 1, last_log_at: 1 }), desk: deskOf });
+    assert.equal(cacheOf(r.root, "q6").desk.ownerQueue, true);
+    hookRun({ cwd: r.root, session_id: "q7", hook_event_name: "SessionStart" }, { call: call(log, "ok", { app: "D" }), desk: deskOf });
+    assert.equal(cacheOf(r.root, "q7").desk.ownerQueue, false);
+    const c = cacheOf(r.root, "q7");
+    seedCache(r, "q7", { ...c, ticket: { task_ref: "#T5" } });
+    log.length = 0;
+    pre(r, "q7", ask(), { call: call(log), desk: deskOf });
+    assert.deepEqual(log, []);
+    assert.equal(eventsOf(r.root).at(-1).verdict, "old");
+  });
+
+  await t("question mirror: no ticket, other tools, off or unconfigured = no desk call at all", () => {
+    const r = repo(CFG);
+    const log = [];
+    pre(r, "q2", ask(), { call: call(log), desk: deskOf });
+    hookRun({ cwd: r.root, session_id: "q2", hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "ls" } }, { call: call(log), desk: deskOf });
+    seedCache(r, "q2", { ticket: { task_ref: "#T5" } });
+    hookRun({ cwd: r.root, session_id: "q2", hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "ls" } }, { call: call(log), desk: deskOf });
+    post(r, "q2", { call: call(log), desk: deskOf });
+    pre(repo({ tickets: "warn" }), "q3", ask(), { call: call(log), desk: deskOf });
+    assert.deepEqual(log, [], "no ticket, wrong tool, and a post without a pending wait never call the desk");
+  });
+
+  await t("question mirror fails open: 404 (desk not updated), network error and credential errors never throw or block; one event each; no unwait after a wait that never landed", () => {
+    for (const [kind, unwaitCalled] of [["old", false], ["down", true], ["no-credential", false], ["http", false]]) {
+      const r = repo(CFG);
+      seedCache(r, "q4", { ticket: { task_ref: "#T5" } });
+      const log = [];
+      assert.equal(pre(r, "q4", ask(), { call: call(log, kind), desk: deskOf }).out, null);
+      assert.equal(post(r, "q4", { call: call(log, kind), desk: deskOf }).out, null);
+      assert.deepEqual(log.map((l) => l.path), unwaitCalled ? ["/v1/tickets/wait", "/v1/tickets/unwait"] : ["/v1/tickets/wait"], kind);
+      assert.equal(eventsOf(r.root).filter((e) => e.kind === "owner-wait").length, 1);
+      assert.equal(eventsOf(r.root).find((e) => e.kind === "owner-wait").verdict, kind);
+      assert.equal(cacheOf(r.root, "q4").ownerWait, null);
+    }
+    const r = repo(CFG);
+    seedCache(r, "q5", { ticket: { task_ref: "#T5" } });
+    assert.equal(pre(r, "q5", ask(), { call: call([]), desk: () => null }).out, null);
+    assert.equal(eventsOf(r.root)[0].verdict, "no-desk");
+  });
+
+  await t("question mirror, real processes against the fake desk: wait and unwait land with the right payload; 404 and a hung desk fail open within ~2.5 s, exit 0, no stdout", async () => {
+    const r = repo(CFG);
+    seedCache(r, "qp1", { ticket: { task_ref: "#T5" }, lastLogAt: new Date().toISOString() });
+    const ev = (name) => JSON.stringify({ cwd: r.root, session_id: "qp1", hook_event_name: name, tool_name: "AskUserQuestion", tool_input: ask(), tool_response: { answers: { q: "PRIVATE" } } });
+    desk.waits.length = 0;
+    let x = await proc(HOOK, [], { cwd: r.root, env: r.env, input: ev("PreToolUse") });
+    assert.equal(x.code, 0, x.stderr);
+    x = await proc(HOOK, [], { cwd: r.root, env: r.env, input: ev("PostToolUse") });
+    assert.equal(x.code, 0, x.stderr);
+    assert.deepEqual(desk.waits, [{ path: "/v1/tickets/wait", body: { session_id: "qp1", text: "Which database should we use?", kind: "question" } }, { path: "/v1/tickets/unwait", body: { session_id: "qp1" } }]);
+    assert.ok(!JSON.stringify(desk.waits).includes("PRIVATE"));
+    desk.waitMode = "404";
+    x = await proc(HOOK, [], { cwd: r.root, env: r.env, input: ev("PreToolUse") });
+    assert.equal(x.code, 0); assert.equal(x.stdout, "");
+    assert.equal(eventsOf(r.root).filter((e) => e.kind === "owner-wait").at(-1).verdict, "old");
+    desk.waitMode = "slow";
+    const t0 = Date.now();
+    x = await proc(HOOK, [], { cwd: r.root, env: r.env, input: ev("PreToolUse") });
+    const took = Date.now() - t0;
+    desk.waitMode = "ok";
+    assert.equal(x.code, 0); assert.equal(x.stdout, "");
+    assert.ok(took < 2500, `hung desk held the question ${took} ms`);
+    assert.equal(eventsOf(r.root).filter((e) => e.kind === "owner-wait").at(-1).verdict, "down");
   });
 } finally {
   server.close();

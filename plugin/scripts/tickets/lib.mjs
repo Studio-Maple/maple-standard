@@ -14,6 +14,7 @@ export const MODES = ["off", "warn", "block"];
 export const DEFAULT_MODE = "warn";
 export const EVENTS_FILE = ".maple/ticket-events.jsonl";
 export const CACHE_DIR = ".maple/tickets";
+export const DEFAULT_HEARTBEAT_MIN = 50;
 export const BIND_HINT = 'Bind this session to a board task first: /ticket T### or /ticket new "title"';
 
 const real = (p) => { try { return realpathSync.native(p); } catch { return p; } };
@@ -65,6 +66,7 @@ export function loadTickets(cwd) {
     mode,
     top: pc.root,
     main,
+    heartbeatMs: (Number.isFinite(mw.heartbeatMinutes) && mw.heartbeatMinutes >= 1 ? mw.heartbeatMinutes : DEFAULT_HEARTBEAT_MIN) * 60000,
     tokenRef: typeof mw.writeTokenRef === "string" && mw.writeTokenRef.trim() ? mw.writeTokenRef.trim() : null,
     eventsPath: resolve(main, EVENTS_FILE),
   };
@@ -99,7 +101,7 @@ export function resolveDesk(main, env = process.env) {
 
 const safe = (id) => String(id).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80);
 export const cachePath = (main, sessionId) => resolve(main, CACHE_DIR, `${safe(sessionId)}.json`);
-const EMPTY = () => ({ ticket: null, writesSinceLog: 0, lastLogAt: null, desk: null });
+const EMPTY = () => ({ ticket: null, writesSinceLog: 0, lastLogAt: null, lastNudgeAt: null, ownerWait: null, desk: null });
 
 export function readCache(main, sessionId) {
   try {
@@ -132,10 +134,11 @@ export function logEvent(cfg, ev, now = new Date()) {
  * { kind: "ok"|"http"|"old"|"down"|"no-credential", status, body }:
  * ok = 2xx; http = other status (body carries {error,message}); old = 404 on /v1/tickets* (desk not restarted on newer code);
  * down = unreachable / timed out; no-credential = the credential ref is not stored.
+ * `hardMs` caps the whole spawn (wrapper start included); default timeoutMs + 2500. Hot-path callers set it tight.
  */
-export function callDesk({ apiUrl, tokenRef }, method, path, body, { timeoutMs = 1500, env = process.env } = {}) {
+export function callDesk({ apiUrl, tokenRef }, method, path, body, { timeoutMs = 1500, hardMs, env = process.env } = {}) {
   const args = [SECRET, "run", "--env", `${TOKEN_ENV}=${tokenRef}`, "--", process.execPath, CLIENT, "--url", apiUrl, "--method", method, "--path", path, "--timeout", String(timeoutMs)];
-  const r = spawnSync(process.execPath, args, { input: body === undefined ? "" : JSON.stringify(body), encoding: "utf8", timeout: timeoutMs + 2500, windowsHide: true, env });
+  const r = spawnSync(process.execPath, args, { input: body === undefined ? "" : JSON.stringify(body), encoding: "utf8", timeout: hardMs ?? timeoutMs + 2500, windowsHide: true, env });
   if (r.error) return { kind: "down", status: null, body: null };
   if (r.status === 2) return { kind: "no-credential", status: null, body: null };
   if (r.status !== 0) return { kind: r.status === 5 ? "no-credential" : "down", status: null, body: null };

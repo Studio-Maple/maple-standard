@@ -268,7 +268,7 @@ await t("hooks.json: NO per-tool-call chapter process (PostToolUse untouched); t
   const h = JSON.parse(readFileSync(join(HOOKS, "hooks.json"), "utf8")).hooks;
   const cmds = (e) => (h[e] ?? []).flatMap((x) => x.hooks.map((y) => y.command));
   assert.equal(cmds("PostToolUse").some((c) => /chapter/.test(c)), false);
-  assert.equal(cmds("PreToolUse").length, 1, "still ONE PreToolUse command");
+  assert.equal(cmds("PreToolUse").filter((c) => /guard\.mjs/.test(c)).length, 1, "still ONE dispatcher command");
   for (const e of ["UserPromptSubmit", "SessionStart"]) assert.ok(cmds(e).some((c) => /hooks\/chapter-trigger\.mjs/.test(c)), e);
   assert.equal(cmds("PreCompact").length, 1);
   assert.match(cmds("PreCompact")[0], /hooks\/precompact-checkpoint\.mjs/);

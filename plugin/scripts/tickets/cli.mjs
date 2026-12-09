@@ -51,13 +51,13 @@ export function main(argv, { env = process.env, now = new Date(), call = callDes
     const r = call(target, "GET", `/v1/tickets/current?session_id=${encodeURIComponent(sessionId)}`, undefined, { timeoutMs: 3000, env });
     if (r.kind !== "ok") return cache.ticket ? out(0, `ticket (cached, desk unavailable): ${bound(cache.ticket)}`) : asError(r);
     const t = r.body?.ticket ?? null;
-    save({ ticket: t, ...(t ? {} : { writesSinceLog: 0 }) });
+    save({ ticket: t, ...(t ? { lastLogAt: t.lastLogAt ?? t.last_log_at ?? cache.lastLogAt } : { writesSinceLog: 0, lastLogAt: null }) });
     return out(0, t ? `ticket: ${bound(t)} (open since ${t.opened_at}); ${cache.writesSinceLog} change(s) since the last log` : 'no ticket: bind one with /ticket T### or /ticket new "title"');
   }
   if (cmd === "done" || cmd === "unbind") {
     const r = call(target, "POST", "/v1/tickets/unbind", { session_id: sessionId, reason: text || "done" }, { timeoutMs: 3000, env });
     if (r.kind !== "ok") return asError(r);
-    save({ ticket: null, writesSinceLog: 0 });
+    save({ ticket: null, writesSinceLog: 0, lastLogAt: null, lastNudgeAt: null });
     ev("unbind", { task_ref: r.body?.ticket?.task_ref ?? null });
     return out(0, r.body?.unbound ? `ticket closed: ${bound(r.body.ticket)}` : "no ticket was open");
   }
@@ -70,7 +70,7 @@ export function main(argv, { env = process.env, now = new Date(), call = callDes
       return out(1, 'no open ticket on the desk: bind first with /ticket T### or /ticket new "title"');
     }
     if (r.kind !== "ok") return asError(r);
-    save({ writesSinceLog: 0, lastLogAt: now.toISOString() });
+    save({ writesSinceLog: 0, lastLogAt: now.toISOString(), lastNudgeAt: null });
     ev("log", { task_ref: cache.ticket?.task_ref ?? r.body?.entry?.task_ref ?? null });
     return out(0, `logged on ${r.body?.entry?.task_ref ?? cache.ticket?.task_ref ?? "the open ticket"}`);
   }
@@ -79,7 +79,7 @@ export function main(argv, { env = process.env, now = new Date(), call = callDes
     const r = call(target, "POST", "/v1/tickets/tasks", { title: text, bind: true, session_id: sessionId }, { timeoutMs: 5000, env });
     if (r.kind !== "ok") return asError(r);
     const t = r.body?.ticket ?? { task_ref: r.body?.task_ref };
-    save({ ticket: t, writesSinceLog: 0 });
+    save({ ticket: t, writesSinceLog: 0, lastLogAt: now.toISOString(), lastNudgeAt: null });
     ev("new", { task_ref: r.body?.task_ref ?? null });
     return out(0, `created and bound ${r.body?.task_ref ?? bound(t)}: ${r.body?.title ?? text}`);
   }
@@ -91,7 +91,7 @@ export function main(argv, { env = process.env, now = new Date(), call = callDes
   const t = r.body?.ticket;
   if (!t) return out(1, "the desk answered without a ticket");
   const unchanged = r.body?.unchanged === true;
-  save({ ticket: t, ...(unchanged ? {} : { writesSinceLog: 0 }) });
+  save({ ticket: t, ...(unchanged ? {} : { writesSinceLog: 0, lastLogAt: now.toISOString(), lastNudgeAt: null }) });
   ev(unchanged ? "bind-unchanged" : r.body?.switched ? "switch" : "bind", { task_ref: t.task_ref });
   return out(0, unchanged ? `already on ${bound(t)}` : r.body?.switched ? `switched to ${bound(t)}${r.body?.previous?.task_ref ? ` (from ${r.body.previous.task_ref})` : ""}` : `bound to ${bound(t)}`);
 }
