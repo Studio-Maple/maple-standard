@@ -8,6 +8,7 @@ import { resolveDocsConfig } from "./lib/config.mjs";
 import { allocateAndInsert } from "./next-task-id.mjs";
 import { setTaskFields } from "../agent-wt/task-fields.mjs";
 import { intentLedgerPath, resolvePmSession } from "./lib/intent.mjs";
+import { askLines, setTaskBlock } from "./lib/task-blocks.mjs";
 import { EXAMPLE, isClosed, problemsOf, tasksIn } from "./check-ledger.mjs";
 
 const STATUSES = new Set(["open", "in progress", "blocked", "review", "done", "failed", "cancelled"]);
@@ -19,6 +20,9 @@ const USAGE = `usage: task.mjs [--root <repo> | --app <tenant>] <command> [args]
   list [--status <status>]
   add <title> --planned YYYY-MM-DD [--by "<session>"] [--body <text>] [--section <name>] [--set key=value ...]
   set <ID> key=value [key=value ...]
+  set <ID> --ask "<question>" --option "<label> — <detail>" --option "<label> — <detail>" [--option ...]
+        owner question: sets \`waits: owner — <question>\` and the \`ask:\` block; the FIRST --option is the recommended one (2-4 options)
+  set <ID> --step "<what the owner must do>" [--step ...]   action steps (\`steps:\` block); combine with why=... and waits="owner — ..."
   done <ID>
   title <ID> "<new title>"
   --help, -h: this text`;
@@ -69,7 +73,7 @@ function parse(argv) {
   const args = [];
   // Strict flags over the WHOLE argv: help anywhere prints usage; any flag outside the known set is a usage error (exit 2).
   // Task IDs and key=value pairs never start with "-", so this cannot swallow a legitimate argument.
-  const VALUE_FLAGS = new Set(["--root", "--app", "--status", "--body", "--section", "--planned", "--by", "--set"]);
+  const VALUE_FLAGS = new Set(["--root", "--app", "--status", "--body", "--section", "--planned", "--by", "--set", "--ask", "--option", "--step"]);
   if (argv.includes("--help") || argv.includes("-h")) return { help: true };
   for (let i = 0; i < argv.length; i++) {
     if (VALUE_FLAGS.has(argv[i])) i++;
@@ -82,6 +86,17 @@ function parse(argv) {
   }
   if (root && app) fail("use either --root or --app, not both");
   return { root, app, args };
+}
+/** `set` arguments: key=value pairs plus the block flags --ask <question>, --option <text> (repeatable), --step <text> (repeatable). */
+function splitBlockFlags(rest) {
+  const out = { ask: undefined, options: [], steps: [], plain: [] };
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i] === "--ask") out.ask = rest[++i] ?? fail("--ask requires the question");
+    else if (rest[i] === "--option") out.options.push(rest[++i] ?? fail("--option requires \"<label> — <detail>\""));
+    else if (rest[i] === "--step") out.steps.push(rest[++i] ?? fail("--step requires the action text"));
+    else out.plain.push(rest[i]);
+  }
+  return out;
 }
 function requireTask(text, ref) {
   const task = tasksIn(text).find((item) => item.id === ref);
@@ -169,16 +184,22 @@ export async function run(argv, env = process.env) {
   }
   if (verb === "set") {
     const ref = taskRef(rest.shift());
-    if (!rest.length) fail("usage: set <ID> key=value [key=value ...]");
-    const fields = rest.map(parseField);
+    const { ask, options, steps, plain } = splitBlockFlags(rest);
+    if (ask === undefined && options.length) fail("--option needs --ask \"<question>\"");
+    if (!plain.length && ask === undefined && !steps.length) fail("usage: set <ID> key=value [key=value ...]  |  set <ID> --ask \"<question>\" --option \"<label> — <detail>\" --option \"...\"  |  set <ID> --step \"<action>\"");
+    if (ask !== undefined && (!ask.trim() || options.length < 2 || options.length > 4)) fail(`--ask needs a question and 2-4 --option values (got ${options.length}); the first option is the recommended answer`);
+    const fields = plain.map(parseField);
+    if (ask !== undefined) fields.push(["waits", `owner — ${ask.trim()}`]);
     const text = readFileSync(file, "utf8");
     requireTask(text, ref);
-    const next = setTaskFields(text, ref, fields);
+    let next = setTaskFields(text, ref, fields);
+    if (ask !== undefined) next = setTaskBlock(next, ref, "ask", askLines(options));
+    if (steps.length) next = setTaskBlock(next, ref, "steps", steps.map((s) => `    - ${s.trim()}`));
     const clearsBy = fields.some(([k, v]) => k === "by" && !v.trim());
     if (clearsBy && !isClosed(tasksIn(next).find((t) => t.id === ref))) fail(`refused (owner-session rule D098) for ${ref}: \`by:\` cannot be cleared on an open task; name the owner session instead (set ${ref} by="pm-myapp").`);
     enforceFlow(text, next, ref, env.MAPLE_TODAY || undefined);
     write(file, next);
-    return `Updated ${ref}: ${fields.map(([k, v]) => `${k}=${v}`).join(", ")}`;
+    return `Updated ${ref}: ${[...fields.map(([k, v]) => `${k}=${v}`), ...(ask !== undefined ? [`ask=${options.length} options`] : []), ...(steps.length ? [`steps=${steps.length}`] : [])].join(", ")}`;
   }
   if (verb === "done") {
     const ref = taskRef(rest[0]);

@@ -5,6 +5,12 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-09
+
+Plugin v0.36.0: owner waits must be real questions (#T22).
+
+- **Lint.** `check-ledger.mjs` warns (never errors) when a `waits: owner` task has no `why:`, has neither an `ask:` with 2+ options (recommended first) nor `steps:`, or is done/cancelled/archived but still waits on the owner. Each warning names the `task.mjs` fix command. `(recommended)` after the label now counts. `steps:` lists parse like `ask:`.
+- **CLI.** `task.mjs set <ID> --ask "<question>" --option "<label> — <detail>" ... [--step "<action>" ...]` writes `waits: owner — <question>`, the `ask:` block (first option marked recommended) and `steps:`. Doc: `docs/ledger-flow.md`. Tests: `check-ledger-owner-wait.test.mjs`.
 - **Gate tests no longer fail on a busy machine.** Tests only (no product change): `concurrency.test.mjs` proves a queued check's own time by its start/end/queue timestamps instead of `ms < 2500`, and overlap by wall < summed own time; `trivy-image.test.mjs` uses latch pulls (barrier / after-N-scans) instead of racing sleeps for width and scan order; the tickets owner-question process-chain test passes when each hop is delivered with the exact payload or honestly recorded `slow`/`down` (the 1.5 s production cap is unchanged, and still asserted in-process).
 
 ## [0.35.1] - 2026-12-09

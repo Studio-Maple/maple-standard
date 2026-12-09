@@ -6,7 +6,7 @@ tags: [ledger, tasks, hooks, enforcement]
 timestamp: 2026-12-09
 audience: agents and the owner writing or backfilling tasks.md
 authoritative_for: [the ledger flow rule syntax, the validator, its three enforcement points]
-code: [plugin/scripts/docs/check-ledger.mjs, plugin/scripts/docs/task.mjs, plugin/scripts/docs/install-ledger-hook.mjs, plugin/hooks/guards/ledger-guard.mjs, plugin/scripts/docs/lib/intent.mjs, plugin/scripts/docs/check-ledger.test.mjs]
+code: [plugin/scripts/docs/check-ledger.mjs, plugin/scripts/docs/task.mjs, plugin/scripts/docs/install-ledger-hook.mjs, plugin/hooks/guards/ledger-guard.mjs, plugin/scripts/docs/lib/intent.mjs, plugin/scripts/docs/check-ledger.test.mjs, plugin/scripts/docs/check-ledger-owner-wait.test.mjs, plugin/scripts/docs/lib/task-blocks.mjs]
 ---
 # Ledger flow rule
 
@@ -47,8 +47,9 @@ A task that waits on the owner can carry the question's context and its answer o
 ```
 
 - `why:` one line, at most 600 chars. Settable through `task.mjs set <ID> why=...`.
-- `ask:` has 2-4 option lines, `- <label> — <detail>`, at the same indent as `ask:` or deeper (both count). An `ask:` with no options is an error ("`ask:` has no options; list 2–4 `- <label> — <detail>` lines under it"). Label 1-60 chars, unique ignoring case; detail at most 300 chars (it may contain colons); at most one option ends with `(recommended)`. The parser reads them into `fields.ask` (a list of `{label, detail, recommended}`), so an option never becomes a field. `task.mjs set` / `done` keep the option lines verbatim in either layout; a new field lands after the whole block. `ask:` is written by editing the file, not through `set`.
+- `ask:` has 2-4 option lines, `- <label> — <detail>`, at the same indent as `ask:` or deeper (both count). An `ask:` with no options is an error ("`ask:` has no options; list 2–4 `- <label> — <detail>` lines under it"). Label 1-60 chars, unique ignoring case; detail at most 300 chars (it may contain colons); at most one option ends with `(recommended)`. The parser reads them into `fields.ask` (a list of `{label, detail, recommended}`), so an option never becomes a field. `task.mjs set` / `done` keep the option lines verbatim in either layout; a new field lands after the whole block. Write it with `task.mjs set <ID> --ask "<question>" --option "<label> — <detail>" --option "..."` (2-4 `--option`; the first becomes `(recommended)`; sets `waits: owner — <question>`; a second call replaces the block). `(recommended)` right after the label also counts.
 - Violations are added-only like every other rule. `why:` or `ask:` without `waits: owner — ...` is a warning, not an error (they only reach the owner queue with that trigger).
+- **Owner-wait quality (#T22), warnings only.** A task with `waits: owner — ...` should carry `why:` and either an `ask:` with 2+ options (recommended first) or a `steps:` list (`task.mjs set <ID> --step "<what the owner must do>" [--step ...]`; also `steps: <one line>`). A task that is done/cancelled/archived or checked but still has `waits: owner` warns to drop the wait. Each warning names the fix command (`task.mjs set <ID> why=...`, `set <ID> --ask ... --option ...`). Never an error.
 - A task line must be `- [ ] **#T5 — Title.** body`; a bare `- [ ] #T5 Title` is not a task and `task.mjs` reports "not found".
 
 ## Owner session (`by:`, D098)
@@ -70,6 +71,7 @@ refused. The value runs to the end of the field, so multi-word names need no quo
 node plugin/scripts/docs/task.mjs add "Title" --planned 2026-12-10 --by "pm-myapp"   # planned=DATE also works; --by defaults to the PM session
 node plugin/scripts/docs/task.mjs set 42 status=blocked depends=#T41
 node plugin/scripts/docs/task.mjs set 42 status=blocked waits="owner — approve the cost"
+node plugin/scripts/docs/task.mjs set 42 why="Smoke tests passed" --ask "Deploy 1.4.2?" --option "Deploy now — ships tonight" --option "Not yet — wait for Monday"
 node plugin/scripts/docs/check-ledger.mjs docs/tasks.md [--warn] [--json]   # `#T### — what is missing`
 ```
 

@@ -43,7 +43,9 @@ export function parseOption(raw) {
   const recommended = RECOMMENDED.test(text);
   if (recommended) text = text.replace(RECOMMENDED, "").trim();
   const m = /^(.*?)(?:\s+|^)[—–]\s+(.*)$/.exec(text);
-  return { label: (m ? m[1] : text).trim(), detail: (m ? m[2] : "").trim(), recommended };
+  let label = (m ? m[1] : text).trim(), rec = recommended;
+  if (RECOMMENDED.test(label)) { label = label.replace(RECOMMENDED, "").trim(); rec = true; } // `Keep the hold (recommended) — ...` (marker after the label) counts too
+  return { label, detail: (m ? m[2] : "").trim(), recommended: rec };
 }
 
 /** Parse the ledger into tasks: { line, checked, id, title, fields }. */
@@ -53,18 +55,18 @@ export function tasksIn(text) {
     const m = taskLine.exec(lines[i]);
     if (!m) continue;
     const fields = {};
-    let askIndent = -1; // inside an `ask:` block: deeper `- <label> — <detail>` lines are options, never fields
+    let askIndent = -1, block = "ask"; // inside an `ask:` (or `steps:`) block: deeper `- ...` lines are items, never fields
     for (let j = i + 1; j < lines.length && !/^- \[[^\]]+\] /.test(lines[j]); j++) {
       const indent = /^[ \t]*/.exec(lines[j])[0].length;
       if (askIndent >= 0 && indent >= askIndent) { // options sit at the same depth as `ask:` or deeper
         const o = /^[ \t]+- (.*)$/.exec(lines[j]);
-        if (o) { fields.ask.push(parseOption(o[1])); continue; }
+        if (o) { fields[block].push(block === "ask" ? parseOption(o[1]) : o[1].trim()); continue; }
         if (indent > askIndent) continue;
       }
       askIndent = -1;
       const f = /^(?: {2,}|\t+)([^:\s][^:]*):\s?(.*)$/.exec(lines[j]);
       if (!f) continue;
-      if (f[1] === "ask" && !f[2].trim()) { fields.ask = []; askIndent = indent; } else fields[f[1]] = f[2].trim();
+      if ((f[1] === "ask" || f[1] === "steps") && !f[2].trim()) { block = f[1]; fields[block] = []; askIndent = indent; } else fields[f[1]] = f[2].trim();
     }
     tasks.push({ line: i, checked: m[1] === "x", id: `#T${m[2]}`, title: m[3], fields });
   }
@@ -73,9 +75,25 @@ export function tasksIn(text) {
 
 export const isClosed = (t) => t.checked || CLOSED.has(t.fields.status || "open");
 
+const OWNER_WAIT = /^owner\s+[—–-]\s+\S/;
+/** Owner-wait quality (#T22), warnings only: an owner wait is one question with context and answers, and ends when the task does. */
+export function ownerWaitWarnings(task) {
+  const f = task.fields, w = [];
+  if (!OWNER_WAIT.test(f.waits ?? "")) return w;
+  const status = f.status || "open";
+  if (task.checked || status === "done" || status === "cancelled" || status === "archived") return [`this task is ${task.checked ? "done" : status} but still has \`waits: owner\`: remove the \`waits:\` line so it leaves the owner queue`];
+  const options = Array.isArray(f.ask) ? f.ask : [];
+  const steps = Array.isArray(f.steps) ? f.steps.length : (f.steps ?? "") ? 1 : 0;
+  const n = task.id.slice(2);
+  if (!f.why) w.push(`waits on the owner without a \`why:\` (one line of context). Fix: task.mjs set ${n} why="<one line of context>"`);
+  if (options.length < 2 && !steps) w.push(`waits on the owner without an \`ask:\` (one question, 2-4 \`- <label> — <detail>\` options, recommended answer first) or \`steps:\` (what the owner must do). Fix: task.mjs set ${n} --ask "<question>" --option "<recommended label> — <detail>" --option "<other label> — <detail>"   (or --step "<what you must do>")`);
+  else if (options.length >= 2 && (!options[0].recommended || options.some((o, i) => i > 0 && o.recommended))) w.push(`\`ask:\` should list the recommended option first and end it with \`(recommended)\`. Fix: task.mjs set ${n} --ask "<question>" --option "<recommended> — <detail>" --option "<other> — <detail>" (the first --option is marked recommended)`);
+  return w;
+}
+
 /** Problems of one task: { errors: string[], warnings: string[] }. */
 export function problemsOf(task, today = todayLocal()) {
-  const errors = [], warnings = [];
+  const errors = [], warnings = ownerWaitWarnings(task);
   if (isClosed(task)) return { errors, warnings };
   const f = task.fields, status = f.status || "open";
   const planned = f.planned ?? "";
