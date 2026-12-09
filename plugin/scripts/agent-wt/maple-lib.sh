@@ -304,7 +304,7 @@ maple_link_node_modules() {
 
 # Deps for the land (integration) worktree. A junction/symlink node_modules is fast but pnpm
 # REJECTS it in a workspace ("workspace hoist directory is not a real directory", then
-# ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH; Nekuda #T24), so the gate could never run there.
+# ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH; #T24), so the gate could never run there.
 # Mode (maple.config.json worktrees.landDeps):
 #   auto (default)  pnpm workspace (pnpm-workspace.yaml at the root) -> real install; else link
 #   link            always the junction (old behaviour)
