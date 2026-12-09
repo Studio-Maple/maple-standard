@@ -249,7 +249,9 @@
         "plugin/scripts/docs/install-ledger-hook.mjs",
         "plugin/hooks/guards/ledger-guard.mjs",
         "plugin/scripts/docs/lib/intent.mjs",
-        "plugin/scripts/docs/check-ledger.test.mjs"
+        "plugin/scripts/docs/check-ledger.test.mjs",
+        "plugin/scripts/docs/check-ledger-owner-wait.test.mjs",
+        "plugin/scripts/docs/lib/task-blocks.mjs"
       ],
       "related": [
         "decisions"
