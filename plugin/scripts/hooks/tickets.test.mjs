@@ -660,6 +660,14 @@ try {
     assert.equal((await edit(ctl, "sh9")).warns.length, 0);
   });
 
+  await t("shared desk: a floor source that has its own api is not served by the shared desk", async () => {
+    reset(); desk.apps = ["smartapp"];
+    const intentRepo = join(tmp, "intent-api");
+    const r = shared({ hubSources: [{ app: "Smart App", api: "http://127.0.0.1:9", intentRepo, intentFolder: "smart-app" }] });
+    const x = await cli(r, "sh12", "T1");
+    assert.match(x.stderr, /no desk serves this project/);
+  });
+
   await t("a project-local desk still wins over a shared desk that also lists the project; its app is sent when its health lists it", async () => {
     reset(); desk.apps = ["ownapp"];
     const r = shared({ hubApi: "http://127.0.0.1:1", own: true }); // the hub is dead: success proves the own desk was used

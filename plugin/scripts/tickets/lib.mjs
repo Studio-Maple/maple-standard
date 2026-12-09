@@ -109,7 +109,7 @@ export function resolveDesk(main, env = process.env) {
  * The desk that serves this project, from files only (desks registry + each desk's .maplelens/desk.json):
  *   1. a desk of its own (registry entry rooted at the project's main checkout) always wins; token ref = maplework.writeTokenRef
  *      if set, else that desk's `localWriteCredential`;
- *   2. else a shared desk: one whose `floor.sources[]` lists this project, matched by intent folder (resolveIntent), by the
+ *   2. else a shared desk: one whose `floor.sources[]` lists this project (a source with its own `api` is skipped), matched by intent folder (resolveIntent), by the
  *      source's projectDir, or by app key = intent folder name. Token ref = that desk's `localWriteCredential`.
  * Returns { ok: true, apiUrl, tokenRef, shared, appKey } or { ok: false, reason: "no-desk" | "no-token", intentFolder }.
  */
@@ -128,6 +128,7 @@ export function resolveServing(cfg, env = process.env) {
     const dj = readDesk(root);
     const sources = Array.isArray(dj?.floor?.sources) ? dj.floor.sources : [];
     for (const s of sources) {
+      if (str(s?.api)) continue; // a source with its own api has its own desk: this desk does not serve it
       const folder = str(s?.intentFolder);
       const sameIntent = intent && str(s?.intentRepo) && folder && lc(resolve(root, s.intentRepo, folder)) === lc(intent.dir);
       const sameDir = str(s?.projectDir) && lc(resolve(root, s.projectDir)) === lc(cfg.main);

@@ -54,7 +54,7 @@ Files only (no network), `resolveServing` in `scripts/tickets/lib.mjs`, over the
    Token ref: `maplework.writeTokenRef`, else that desk's `.maplelens/desk.json` `localWriteCredential`.
 2. **Shared desk.** Else the first desk whose `desk.json` `floor.sources[]` lists the project: same intent folder (`docs.intentRepo` +
    `docs.intentFolder` via `resolveIntent`), or the source's `projectDir` is the project, or the source app key equals the intent folder
-   name. Token ref: that desk's `localWriteCredential`.
+   name. A source that has its own `api` has its own desk and is skipped. Token ref: that desk's `localWriteCredential`.
 3. **None.** Hooks are silent (no nag; nothing blocks). `/ticket` prints `no desk serves this project (intent folder X)`.
    A serving desk with no write credential is treated the same, with the CLI naming the missing `localWriteCredential`.
 
