@@ -15,6 +15,9 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T18 — Gate flakes in jev/attest tests: 3 first-run failures in one night.** On 2026-12-09, first ci:gate runs failed: gate/attest.test.mjs couldn't reach the OfficeCI coordinator, jev-validate-subagent.test.mjs hung for about 12 minutes, and 7 of 18 jev unit test files failed. Each passed on rerun. Find the cause (load, network, shared state). A gate that needs a rerun trains agents to rerun past real failures.
+  planned: 2026-12-10
+
 - [ ] **#T16 — Plugin imagedebt: zero-finding row past due can't be re-baselined or removed.** 2026-11-25 (seen in a consuming project): re-baseline sets baselined after due -> image-debt-invalid; deleting the row -> image-debt-unlisted. Zero-finding rows carry no risk: allow the re-baseline or auto-close the row.
   priority: P2
 
