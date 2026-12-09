@@ -12,7 +12,7 @@ can start it (`disable-model-invocation`); never invoke it yourself. Extra words
 Do exactly this, in order:
 
 1. **Identify the recurring problem.** Look at the current conversation, `.maple/corrections.jsonl` in the main checkout
-   (`node "$CLAUDE_PLUGIN_ROOT/scripts/corrections/log.mjs"` writes it; read it with Read), and the docs ledgers
+   (`node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/corrections/log.mjs` writes it; read it with Read), and the docs ledgers
    `decisions.md`, `gaps.md`, `tasks.md` (paths per `maple.config.json` `docs.*`, default `docs/`). If $ARGUMENTS names it, start there.
 2. **Say in 1-2 lines why the existing rule or instruction did not stick** (e.g. it is prose only, nothing fails when broken,
    it lives in a file the session never reads, it conflicts with another rule).
@@ -23,9 +23,9 @@ Do exactly this, in order:
    - the exact assertion (what it checks, in one sentence)
    - how to prove it: red on the bad case, green on the fixed case
 4. **Log the suggestion** with the helper (never hand-edit the JSONL):
-   `node "$CLAUDE_PLUGIN_ROOT/scripts/corrections/log.mjs" --kind repeated --session "${CLAUDE_SESSION_ID}" --problem "<problem>" --suggested "<type; tier; location; assertion; proof>"`
+   `node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/corrections/log.mjs --kind repeated --session "${CLAUDE_SESSION_ID}" --problem "<problem>" --suggested "<type; tier; location; assertion; proof>"`
 5. **Ask the owner to approve before building anything.** Writing the check before approval is forbidden (auto-written
    checks become slop). Stop after asking.
 6. Only after the owner answers: if approved, build it, prove red-then-green, then run
-   `node "$CLAUDE_PLUGIN_ROOT/scripts/corrections/log.mjs" --status built --check <path-to-the-check>`; if declined, run it with
+   `node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/corrections/log.mjs --status built --check <path-to-the-check>`; if declined, run it with
    `--status rejected`. Do not expand scope beyond the one check.

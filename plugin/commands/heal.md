@@ -34,7 +34,7 @@ of the same name — onto its own `errorTracker.verification.*`):
 No error-tracker MCP tool configured for `errorTracker.provider`? Say so up
 front and stop — don't guess at a tool name; MCP server ids are
 per-installation and can't be hardcoded here. Malformed config? Run
-`node "$CLAUDE_PLUGIN_ROOT/scripts/validate-config.mjs"`.
+`node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/validate-config.mjs`.
 
 ## Arguments
 

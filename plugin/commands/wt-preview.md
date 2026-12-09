@@ -23,7 +23,7 @@ Canonical keys per `docs/standard-architecture.md` (reconciled #T11):
 | `worktrees.nodeModulesDirs` / `worktrees.envFiles` | same as `/wt-start` — linked into the preview worktree too |
 
 Malformed config? Run
-`node "$CLAUDE_PLUGIN_ROOT/scripts/validate-config.mjs"`.
+`node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/validate-config.mjs`.
 
 ## Arguments
 

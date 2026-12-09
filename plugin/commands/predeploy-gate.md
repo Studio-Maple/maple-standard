@@ -20,8 +20,8 @@ without that stamp. Full rules: `docs/predeploy-gate.md` (D060).
 - `--rebaseline-image-debt [--owner X --plan "..." --due YYYY-MM-DD]` — re-scan the `trivy-image` checks and rewrite the dated third-party image debt snapshot (D063); review and commit the diff. No stamp.
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/scripts/predeploy/run.mjs" $ARGUMENTS      # gate / --live / --check
-node "$CLAUDE_PLUGIN_ROOT/scripts/predeploy/doctor.mjs"               # when $ARGUMENTS is "doctor"
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/predeploy/run.mjs $ARGUMENTS      # gate / --live / --check
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/predeploy/doctor.mjs               # when $ARGUMENTS is "doctor"
 ```
 
 The gate takes many minutes: run it in the background. On failure it prints

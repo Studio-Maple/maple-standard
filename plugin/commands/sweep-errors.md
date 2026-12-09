@@ -34,7 +34,7 @@ its `/sweep-errors` anatomy table exactly).
 | `loops.budgetPerCycle.toolCalls` | `400` | mechanical guard's runaway backstop (`plugin/hooks/guards/loop-budget-guard.mjs`) — RAW TOOL CALLS, a different unit than `.turns` |
 | `repo.standingLoopBranch` | `"dev-burner"` | the branch every commit lands on |
 
-Malformed config? `node "$CLAUDE_PLUGIN_ROOT/scripts/validate-config.mjs"`.
+Malformed config? `node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/validate-config.mjs`.
 
 ## State: `.loop-state/sweep-errors.json`
 
@@ -65,12 +65,12 @@ MINUTES_LIMIT="$(maple_cfg loops.budgetPerCycle.minutes 20)"
 TOOL_CALL_LIMIT="$(maple_cfg loops.budgetPerCycle.toolCalls 400)"   # loop-budget-guard.mjs's own backstop — NOT the same unit as TURNS_LIMIT (B2)
 STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
 ITER=0
-node "$CLAUDE_PLUGIN_ROOT/scripts/loops/budget.mjs" start --loop sweep-errors \
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/loops/budget.mjs start --loop sweep-errors \
   --limit "$TURNS_LIMIT" --minutes-limit "$MINUTES_LIMIT" --tool-call-limit "$TOOL_CALL_LIMIT" \
   --root "$MAPLE_REPO_ROOT"   # mechanical enforcement (MJ-8) — see loop-budget-guard.mjs; --root pins the write to THIS worktree (M4)
 ```
 
-Load state: `node "$CLAUDE_PLUGIN_ROOT/scripts/loops/state.mjs" read sweep-errors --root "$MAPLE_REPO_ROOT"`.
+Load state: `node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/loops/state.mjs read sweep-errors --root "$MAPLE_REPO_ROOT"`.
 
 ### 1. Fetch + cluster (reuses `/heal`'s logic)
 
@@ -93,7 +93,7 @@ For each candidate cluster, up to 2 per cycle:
 
 ```bash
 ITER=$((ITER+1))
-node "$CLAUDE_PLUGIN_ROOT/scripts/loops/budget.mjs" check --used "$ITER" --limit "$TURNS_LIMIT" --started-at "$STARTED_AT" --minutes-limit "$MINUTES_LIMIT"
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/loops/budget.mjs check --used "$ITER" --limit "$TURNS_LIMIT" --started-at "$STARTED_AT" --minutes-limit "$MINUTES_LIMIT"
 ```
 
 Exit 1 (exceeded) → stop the loop for this cycle: any in-progress edit gets
@@ -143,8 +143,8 @@ Otherwise, for this cluster:
 
 ```bash
 echo '{"ts":"'"$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"'","loop":"sweep-errors","outcome":"<outcome>","commit":<commit-sha-json-string-or-null>,"budgetUsed":{"turns":'"$ITER"',"minutes":<elapsed>}}' \
-  | node "$CLAUDE_PLUGIN_ROOT/scripts/loops/ledger.mjs" append --root "$MAPLE_REPO_ROOT"
-node "$CLAUDE_PLUGIN_ROOT/scripts/loops/budget.mjs" end --root "$MAPLE_REPO_ROOT"   # clear the cycle file — loop-budget-guard.mjs goes back to no-op (MJ-8)
+  | node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/loops/ledger.mjs append --root "$MAPLE_REPO_ROOT"
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/loops/budget.mjs end --root "$MAPLE_REPO_ROOT"   # clear the cycle file — loop-budget-guard.mjs goes back to no-op (MJ-8)
 ```
 
 Summarize in chat: outcome, clusters attempted/fixed/skipped, commit SHA(s)

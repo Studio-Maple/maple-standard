@@ -30,7 +30,7 @@ Canonical keys per `docs/standard-architecture.md` (reconciled #T11):
 | `worktrees.reap.staleHours` | `24` — idle threshold for `--force`; also the fresh-worktree window |
 
 Malformed config? Run
-`node "$CLAUDE_PLUGIN_ROOT/scripts/validate-config.mjs"`.
+`node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/validate-config.mjs`.
 
 ## Arguments
 

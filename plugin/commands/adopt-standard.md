@@ -259,7 +259,7 @@ changes flow through. Write the merged object to a **temp file** first, then
 run:
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/scripts/validate-config.mjs" <temp-file-path>
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/validate-config.mjs <temp-file-path>
 ```
 
 If it reports problems, **fix them and re-validate** — do not write a config
@@ -301,7 +301,7 @@ Run the bundled index generator so the drift gate has something to check
 against from commit one:
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/scripts/docs/generate-docs-index.mjs"
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/docs/generate-docs-index.mjs
 ```
 
 It reads `docs.root`/`docs.index`/`docs.docsIndexJson` from the
@@ -337,7 +337,7 @@ scrub-secrets, the sub-agent validator) load automatically for any project
 with the plugin enabled. Run the wiring check:
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/scripts/hooks/check-hook-wiring.mjs"
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/hooks/check-hook-wiring.mjs
 ```
 
 It fails when `.claude/settings*.json` registers a script that duplicates a
@@ -363,7 +363,7 @@ things need planting in the project itself:
   `package.json` `packageManager` pins an older pnpm, report it and ask
   before bumping (a major pnpm bump can change lifecycle-script handling —
   `onlyBuiltDependencies` — and the lockfile).
-- **The ci gate**: add `node "$CLAUDE_PLUGIN_ROOT/scripts/deps/check-dep-freshness.mjs"`
+- **The ci gate**: add `node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/deps/check-dep-freshness.mjs`
   to the project's **fast** tier (`ci.tiers.fast`, or the project's own
   fast-tier script — resolve `$CLAUDE_PLUGIN_ROOT` as described above; a
   project that vendors plugin scripts may add a thin delegate like this
@@ -403,7 +403,7 @@ Adoption isn't declared done on say-so — it's done when the gate the
 project just inherited actually passes:
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/scripts/docs/check-docs-drift.mjs"
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/docs/check-docs-drift.mjs
 ```
 
 Then run whichever `ci.tiers.*` command was configured as `ci.prePushTier`

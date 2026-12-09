@@ -21,7 +21,7 @@ It does not change the stamp's config hash, so existing stamps stay valid.
 - `status` - show the open debt, its deadline and what pays it. Exit 0 = clear, 10 = owed, 11 = overdue. Add `--json` for a scheduler.
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/scripts/predeploy/fastlane-cli.mjs" $ARGUMENTS
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/predeploy/fastlane-cli.mjs $ARGUMENTS
 ```
 
 ## What `permit` requires

@@ -5,6 +5,14 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-09
+
+Plugin v0.31.0: live plugin updates, so a plugin update reaches already-running sessions without a restart.
+
+- **Launcher `hooks/run-latest.mjs`.** Resolves the newest `installPath` of `maple-standard@maple-standard` from `installed_plugins.json` (`CLAUDE_CONFIG_DIR` honoured) and runs the requested hook/script from there in-process; falls back to its own copy on any problem (missing/corrupt json, missing target, newest copy failing to load, with one stderr line). stdin/stdout/exit code pass through, deny verdicts are preserved, `CLAUDE_PLUGIN_ROOT` points at the chosen root. Never redirects a non-cache (dev checkout) copy. About 0.4 ms overhead.
+- **Wiring.** Every `hooks.json` command, and every `node "$CLAUDE_PLUGIN_ROOT/scripts/*.mjs"` call in commands and skills, goes through the launcher. `deploy-guard` still exempts `run.mjs prune|doctor` in the launcher form.
+- **Limits.** New hook events/matchers, `hooks.json` itself and changed command/skill markdown still need a restart; sessions started on pre-0.31.0 copies pick this up at their next restart. Doc: `plugin/README.md`, "Live plugin updates". Tests: `run-latest.test.mjs`.
+
 ## [0.30.0] - 2026-12-09
 
 Plugin v0.30.0: every open ledger task names its owner session (D098).

@@ -17,7 +17,7 @@ Everything below is the **normal** (non-chapter) session end, unchanged.
 
 
 > **The allocator.** IDs are allocated, never hand-picked. The canonical allocator is the
-> plugin-bundled `node "$CLAUDE_PLUGIN_ROOT/scripts/docs/next-task-id.mjs" --root "$(git rev-parse --show-toplevel)"` — it hands out
+> plugin-bundled `node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/docs/next-task-id.mjs --root "$(git rev-parse --show-toplevel)"` — it hands out
 > **repo-global** ids (a counter in the git common dir + a live scan of every worktree), so
 > parallel `agent/<slug>` worktrees can't both issue `#T42`. `--root` matters: `CLAUDE_PROJECT_DIR`
 > is set once at session start and does not follow a `cd` into a worktree. If `$CLAUDE_PLUGIN_ROOT`

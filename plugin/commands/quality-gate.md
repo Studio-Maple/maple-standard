@@ -61,13 +61,13 @@ Files/Dirs, moduleLabels, thresholds) and their defaults.
 Default (changed functions, gated):
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/scripts/jev/audit/run.mjs" --gate $ARGUMENTS
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/jev/audit/run.mjs --gate $ARGUMENTS
 ```
 
 Report-only over the whole repo (no `--gate`, so nothing can fail the turn):
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/scripts/jev/audit/run.mjs" --full --report
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/jev/audit/run.mjs --full --report
 ```
 
 Cache/report land under `<repo>/.maplelens/audit/<slug>/` when that path is

@@ -123,8 +123,10 @@ const MAINTENANCE_FLAGS = new Set(["--all", "--json", "--dry-run", "--pull"]);
 export function isRunWorkspaceMaintenance(seg) {
   if (!/^node(js)?(\.exe)?$/i.test(seg.verb) || seg.words.some((w) => w.redir || w.sub)) return false;
   const a = seg.args.map((w) => w.text);
-  const script = a.findIndex((t) => !t.startsWith("-"));
-  if (script < 0 || !/(^|[\\/])scripts[\\/]predeploy[\\/]run\.mjs$/i.test(a[script])) return false;
+  let script = a.findIndex((t) => !t.startsWith("-"));
+  // the launcher form (live plugin updates): `node <plugin>/hooks/run-latest.mjs scripts/predeploy/run.mjs ...`
+  if (script >= 0 && /(^|[\\/])hooks[\\/]run-latest\.mjs$/i.test(a[script])) script++;
+  if (script < 0 || script >= a.length || !/(^|[\\/])scripts[\\/]predeploy[\\/]run\.mjs$/i.test(a[script])) return false;
   const [sub, ...rest] = a.slice(script + 1);
   if (sub !== "prune" && sub !== "doctor") return false;
   for (let n = 0; n < rest.length; n++) {

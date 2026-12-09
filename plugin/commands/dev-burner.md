@@ -37,7 +37,7 @@ call at morning review (docs/loop-pack.md "Morning review"), via a
 
 Each loop's own `loops.budgetPerCycle` / `ci.tiers.gate` / etc. are read by
 that loop's OWN command file, not duplicated here. Malformed config?
-`node "$CLAUDE_PLUGIN_ROOT/scripts/validate-config.mjs"`.
+`node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/validate-config.mjs`.
 
 ## Steps
 
@@ -95,18 +95,18 @@ ceiling of its own" unless one is explicitly configured).
 
 Otherwise:
 
-1. Read/init the session marker: `node "$CLAUDE_PLUGIN_ROOT/scripts/loops/state.mjs" read dev-burner --root "$MAPLE_REPO_ROOT"`
+1. Read/init the session marker: `node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/loops/state.mjs read dev-burner --root "$MAPLE_REPO_ROOT"`
    (state shape `{ "sessionStartedAt": "ISO" }`). Missing → this is the
    first cycle since the worktree was (re)created — set `sessionStartedAt`
    to now and write it. `--root "$MAPLE_REPO_ROOT"` pins this to the
    standing worktree just sourced above, not whatever `state.mjs`'s own
    default would otherwise guess (M4).
 2. Count cycles so far this session:
-   `node "$CLAUDE_PLUGIN_ROOT/scripts/loops/ledger.mjs" summarize --json --root "$MAPLE_REPO_ROOT"`
+   `node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/loops/ledger.mjs summarize --json --root "$MAPLE_REPO_ROOT"`
    → `.totalCycles` (the ledger resets whenever the standing worktree is
    recreated after a land, so it naturally scopes to "this session").
 3. ```bash
-   node "$CLAUDE_PLUGIN_ROOT/scripts/loops/budget.mjs" check \
+   node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/loops/budget.mjs check \
      --used "$TOTAL_CYCLES" --limit "${CAP_CYCLES:-999999999}" \
      --started-at "$SESSION_STARTED_AT" --minutes-limit "$([ -n "$CAP_HOURS" ] && echo $((CAP_HOURS*60)) || echo 999999999)"
    ```
@@ -129,7 +129,7 @@ unreachable/not configured/no matching MCP tool → skip silently, flag
 defaults false.
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/scripts/loops/pick-loop.mjs" [--sweep-errors-priority]
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/loops/pick-loop.mjs [--sweep-errors-priority]
 ```
 
 Prints `{"loop": "...", "reason": "...", "candidates": [...]}`. That's the
@@ -172,7 +172,7 @@ No fixed interval is enforced here.
 ## Report mode (`/dev-burner --report`)
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/scripts/loops/ledger.mjs" summarize
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/loops/ledger.mjs summarize
 ```
 
 Prints the morning-review summary: cycle count, per-loop breakdown

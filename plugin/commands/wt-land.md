@@ -31,7 +31,7 @@ Canonical keys per `docs/standard-architecture.md` (reconciled #T11):
 | `worktrees.lock.waitSeconds` / `.pollSeconds` | `300` / `5` | owner-lock wait for `--no-push`; `worktrees.lock.ttlSeconds` is ignored (D066: never stolen from a live pid). Queued landers wait up to `MAPLE_LAND_WAIT` (14400 s), polling every `MAPLE_LAND_POLL` (3 s) |
 
 Malformed config? Run
-`node "$CLAUDE_PLUGIN_ROOT/scripts/validate-config.mjs"` for the full list
+`node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/validate-config.mjs` for the full list
 of problems.
 
 ## Arguments

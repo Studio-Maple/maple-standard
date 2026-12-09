@@ -44,7 +44,7 @@ This loop's own verification uses the plugin's bundled
 vs. the docs gate" below for why the check here is narrower than a full
 code-change gate).
 
-Malformed config? `node "$CLAUDE_PLUGIN_ROOT/scripts/validate-config.mjs"`.
+Malformed config? `node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/validate-config.mjs`.
 
 ## State: `.loop-state/detect-drift.json`
 
@@ -74,12 +74,12 @@ MINUTES_LIMIT="$(maple_cfg loops.budgetPerCycle.minutes 20)"
 TOOL_CALL_LIMIT="$(maple_cfg loops.budgetPerCycle.toolCalls 400)"   # loop-budget-guard.mjs's own backstop — NOT the same unit as TURNS_LIMIT (B2)
 STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
 ITER=0
-node "$CLAUDE_PLUGIN_ROOT/scripts/loops/budget.mjs" start --loop detect-drift \
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/loops/budget.mjs start --loop detect-drift \
   --limit "$TURNS_LIMIT" --minutes-limit "$MINUTES_LIMIT" --tool-call-limit "$TOOL_CALL_LIMIT" \
   --root "$MAPLE_REPO_ROOT"   # mechanical enforcement (MJ-8) — see loop-budget-guard.mjs; --root pins the write to THIS worktree (M4)
 ```
 
-Load state: `node "$CLAUDE_PLUGIN_ROOT/scripts/loops/state.mjs" read detect-drift --root "$MAPLE_REPO_ROOT"`.
+Load state: `node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/loops/state.mjs read detect-drift --root "$MAPLE_REPO_ROOT"`.
 Re-derive `openGapKeys` by reading the current `$GAPS_FILE` fresh (don't
 trust the state file's copy — a human may have already resolved an entry).
 
@@ -95,7 +95,7 @@ cursor page no longer exists). Take N pages this cycle, budget permitting
 
 ```bash
 ITER=$((ITER+1))
-node "$CLAUDE_PLUGIN_ROOT/scripts/loops/budget.mjs" check --used "$ITER" --limit "$TURNS_LIMIT" --started-at "$STARTED_AT" --minutes-limit "$MINUTES_LIMIT"
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/loops/budget.mjs check --used "$ITER" --limit "$TURNS_LIMIT" --started-at "$STARTED_AT" --minutes-limit "$MINUTES_LIMIT"
 ```
 
 Exit 1 (exceeded) → stop rotating, write `rotationCursor` to the last page
@@ -128,7 +128,7 @@ For each page:
 ### 3. Verify the `gaps.md` edit (this loop's actual gate)
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/scripts/docs/check-docs-drift.mjs"
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/docs/check-docs-drift.mjs
 ```
 
 - **Clean (0 errors)** → commit: `git add "$GAPS_FILE" && git commit -m "docs(detect-drift): flag N drift item(s) in gaps.md"`.
@@ -154,8 +154,8 @@ always ending with `rotationCursor` advanced.
 
 ```bash
 echo '{"ts":"'"$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"'","loop":"detect-drift","outcome":"<outcome>","commit":<commit-sha-json-string-or-null>,"budgetUsed":{"turns":'"$ITER"',"minutes":<elapsed>}}' \
-  | node "$CLAUDE_PLUGIN_ROOT/scripts/loops/ledger.mjs" append --root "$MAPLE_REPO_ROOT"
-node "$CLAUDE_PLUGIN_ROOT/scripts/loops/budget.mjs" end --root "$MAPLE_REPO_ROOT"   # clear the cycle file — loop-budget-guard.mjs goes back to no-op (MJ-8)
+  | node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/loops/ledger.mjs append --root "$MAPLE_REPO_ROOT"
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/loops/budget.mjs end --root "$MAPLE_REPO_ROOT"   # clear the cycle file — loop-budget-guard.mjs goes back to no-op (MJ-8)
 ```
 
 Summarize in chat: pages reviewed, findings (with `low-confidence` flagged

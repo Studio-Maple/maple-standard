@@ -16,13 +16,13 @@ The OS credential store is the canonical local-secret store under the maple-stan
 PowerShell:
 
 ```powershell
-node "$env:CLAUDE_PLUGIN_ROOT/scripts/secrets/maple-secret.mjs" run --env CLOUDFLARE_API_TOKEN=<Project>-Cloudflare-API-Token --env CLOUDFLARE_ACCOUNT_ID=<Project>-Cloudflare-Account-ID -- npx wrangler pages deploy dist
+node "$env:CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/secrets/maple-secret.mjs run --env CLOUDFLARE_API_TOKEN=<Project>-Cloudflare-API-Token --env CLOUDFLARE_ACCOUNT_ID=<Project>-Cloudflare-Account-ID -- npx wrangler pages deploy dist
 ```
 
 Bash:
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/scripts/secrets/maple-secret.mjs" run --env CLOUDFLARE_API_TOKEN=<Project>-Cloudflare-API-Token -- npx wrangler pages deploy dist
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/secrets/maple-secret.mjs run --env CLOUDFLARE_API_TOKEN=<Project>-Cloudflare-API-Token -- npx wrangler pages deploy dist
 ```
 
 `--env NAME=<Target>` is repeatable. The variable exists only in the child; nothing is left in your shell to clean up.
@@ -34,13 +34,13 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/secrets/maple-secret.mjs" run --env CLOUDFLARE
 PowerShell:
 
 ```powershell
-node "$env:CLAUDE_PLUGIN_ROOT/scripts/secrets/maple-secret.mjs" run --file GEMINI_KEY_FILE=<Project>-Gemini-API-Key -- node scripts/upload-key.mjs
+node "$env:CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/secrets/maple-secret.mjs run --file GEMINI_KEY_FILE=<Project>-Gemini-API-Key -- node scripts/upload-key.mjs
 ```
 
 Bash:
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/scripts/secrets/maple-secret.mjs" run --file GEMINI_KEY_FILE=<Project>-Gemini-API-Key -- node scripts/upload-key.mjs
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/secrets/maple-secret.mjs run --file GEMINI_KEY_FILE=<Project>-Gemini-API-Key -- node scripts/upload-key.mjs
 ```
 
 The command reads the path from `$GEMINI_KEY_FILE` (for example `process.env.GEMINI_KEY_FILE`). A tool that wants the value as a JSON secrets file needs a small script of its own that reads the file at that path and builds the shape it needs. Do not build it in your own shell from a retrieved value.
@@ -50,7 +50,7 @@ The command reads the path from `$GEMINI_KEY_FILE` (for example `process.env.GEM
 `docker login --password-stdin`, `wrangler secret put`, `gh secret set` and similar read the value from stdin. Pipe it INSIDE the child, where the wrapper holds it; never `echo $X | cli` in your own shell (the secret-shell-guard denies it):
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/scripts/secrets/maple-secret.mjs" run --env P=<Project>-Docker-Registry-Token -- \
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/secrets/maple-secret.mjs run --env P=<Project>-Docker-Registry-Token -- \
   bash -c 'printf %s "$P" | docker login ghcr.io -u <user> --password-stdin'
 ```
 
@@ -63,7 +63,7 @@ Piping a secret to a native command in Windows PowerShell 5.1 (`$secret | someEx
 ## Discover stored credentials (names only, never values)
 
 ```powershell
-node "$env:CLAUDE_PLUGIN_ROOT/scripts/secrets/maple-secret.mjs" list
+node "$env:CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/secrets/maple-secret.mjs list
 ```
 
 (`cmdkey /list` is also allowed. Neither prints a value.) Always match the exact stored target name rather than reconstructing it.
@@ -71,7 +71,7 @@ node "$env:CLAUDE_PLUGIN_ROOT/scripts/secrets/maple-secret.mjs" list
 ## Existence check (boolean only)
 
 ```powershell
-node "$env:CLAUDE_PLUGIN_ROOT/scripts/secrets/maple-secret.mjs" exists <Project>-<Service>-<Purpose>
+node "$env:CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/secrets/maple-secret.mjs exists <Project>-<Service>-<Purpose>
 ```
 
 Prints `true` or `false`. Use it before a deploy so a missing credential is reported by name.

@@ -10,7 +10,7 @@ Every session works under a ticket for one board task (docs/session-tickets.md).
 
 Run exactly one command, passing the arguments through unchanged (none = show the current ticket):
 
-`node "$CLAUDE_PLUGIN_ROOT/scripts/tickets/cli.mjs" $ARGUMENTS --session "${CLAUDE_SESSION_ID}"`
+`node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/tickets/cli.mjs $ARGUMENTS --session "${CLAUDE_SESSION_ID}"`
 
 Say what it printed in one line. If it exits non-zero, show the error and stop. Take a new ticket each time you move to
 a different task, and log what you did (`/ticket log "..."`) before you finish.

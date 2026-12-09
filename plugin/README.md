@@ -121,6 +121,24 @@ node plugin/scripts/sync-plugin-cache.mjs --check   # report drift only, change 
 node plugin/scripts/sync-plugin-cache.mjs --force   # re-sync even if the content hash already matches
 ```
 
+
+### Live plugin updates (v0.31.0)
+
+A session resolves `${CLAUDE_PLUGIN_ROOT}` once, at process start, to one versioned cache dir, so by default
+it runs that old copy's hook code until restart. Every hook in `hooks/hooks.json` (and every `node "$CLAUDE_PLUGIN_ROOT/scripts/*.mjs"`
+call in commands and skills) therefore goes through `hooks/run-latest.mjs <hooks|scripts>/<file>.mjs [args]`:
+
+- It reads `<CLAUDE_CONFIG_DIR or ~/.claude>/plugins/installed_plugins.json`, key `maple-standard@maple-standard`,
+  picks the highest-version `installPath` that exists, and runs the script from there **in-process** (about 0.4 ms of
+  overhead; stdin, stdout, stderr and the exit code are the script's own). `CLAUDE_PLUGIN_ROOT` is set to the chosen root for the script and its children.
+- It redirects only when the launcher itself sits in a sibling dir of that install (a versioned cache copy). A `--plugin-dir` or repo checkout is never redirected.
+- Fail safe: unreadable or corrupt json, missing path, or a script missing from the newest copy falls back to the launcher's own copy. If the newest copy fails to
+  *load* (syntax error, broken import), one line goes to stderr and the own copy runs, so a guard never silently drops out. Deny verdicts (exit 2) pass through unchanged.
+
+Limits: a restart is still needed for new hook events or matchers, `hooks.json` itself, and changed command or skill text
+(markdown loads at session start; only the scripts they call are live). Data written by new code must stay readable by old code (already the convention).
+Old cache copies (before 0.31.0) have no launcher, so sessions started on them pick this up at their next restart.
+Tests: `plugin/scripts/hooks/run-latest.test.mjs`.
 ## Install
 
 1. **Add the marketplace** (once per machine, from this repo):

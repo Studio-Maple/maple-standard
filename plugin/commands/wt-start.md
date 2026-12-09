@@ -33,7 +33,7 @@ Canonical keys per `docs/standard-architecture.md` (reconciled #T11 — see
 No `maple.config.json`? Every key above falls back to its default — the
 command still works for a single-package repo with no extra env files.
 Malformed config (invalid JSON / unknown key / wrong type)? Run
-`node "$CLAUDE_PLUGIN_ROOT/scripts/validate-config.mjs"` for the full list
+`node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/validate-config.mjs` for the full list
 of problems — the script itself only warns once and falls back to defaults.
 
 ## Arguments

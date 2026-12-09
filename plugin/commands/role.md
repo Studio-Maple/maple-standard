@@ -12,7 +12,7 @@ invoke it yourself. Arguments: **$ARGUMENTS** (first word = role: pm, lead, nest
 
 Run exactly one command (no label: omit `--name`):
 
-`node "$CLAUDE_PLUGIN_ROOT/scripts/heartbeat/role.mjs" set <role> --name "<label>" --session "${CLAUDE_SESSION_ID}"`
+`node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/heartbeat/role.mjs set <role> --name "<label>" --session "${CLAUDE_SESSION_ID}"`
 
 Then say what it printed in one line. A session that never declared a role sends no heartbeat. Running it again
 overwrites the role and label. If it exits non-zero, show the error and stop.
