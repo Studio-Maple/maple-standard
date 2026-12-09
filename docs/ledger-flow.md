@@ -1,7 +1,7 @@
 ---
 type: guide
-title: Ledger flow rule (planned date + waits-on trigger)
-description: every open task carries a planned date and, when it waits, a machine-readable trigger (depends or waits); where the rule is enforced (task.mjs, the PreToolUse ledger guard, the intent-repo pre-commit hook) and what it cannot catch.
+title: Ledger flow rule (planned date, owner session, waits-on trigger)
+description: every open task carries a planned date, the owner session that is responsible for it (by:) and, when it waits, a machine-readable trigger (depends or waits); where the rule is enforced (task.mjs, the PreToolUse ledger guard, the intent-repo pre-commit hook) and what it cannot catch.
 tags: [ledger, tasks, hooks, enforcement]
 timestamp: 2026-12-09
 audience: agents and the owner writing or backfilling tasks.md
@@ -10,7 +10,7 @@ code: [plugin/scripts/docs/check-ledger.mjs, plugin/scripts/docs/task.mjs, plugi
 ---
 # Ledger flow rule
 
-Owner rule ([[decisions]] D096, #T944): no unscheduled tasks, and no task that waits silently. Enforced at write time.
+Owner rule ([[decisions]] D096, #T944): no unscheduled tasks, and no task that waits silently. Owner rule D098: no task without an owner session. Enforced at write time.
 
 ## Rule
 
@@ -22,6 +22,7 @@ waits (`status: blocked`) says what it waits on, machine-readably:
 | `depends: #T921` (or `#T921, #T922`) | waits on tasks | those tasks close |
 | `waits: owner — <what>` | waits on the owner | owner acts |
 | `waits: session <name> — <what>` | waits on a session | that session answers |
+| `waits: session "<title with spaces>" — <what>` | same, by desktop title | that session answers |
 | `waits: event <YYYY-MM-DD or description> — <what>` | waits on an event | the date / the event |
 
 `blocks:` stays the human description and no longer satisfies the rule alone. An `open` task with a future `planned`
@@ -30,10 +31,26 @@ validator warns, never refuses. `done`/`cancelled` need nothing.
 
 Also settable through `task.mjs`: `due`, `parent`, `phases`, `phase` (and `planned`, `depends`, `waits`).
 
+A session `<name>` after `waits: session` is one token (an id or handle such as `local_…`, `pm-app`) or a double-quoted title
+with spaces; an unclosed quote, an empty title or text after the closing quote before the dash is malformed.
+
+## Owner session (`by:`, D098)
+
+Every open task (any status except `done`/`cancelled`) carries `by: <session name>`: the non-empty name of the session
+responsible for it. A session, not a person: `by: owner`, `by: me` (and `myself`, `user`, `human`, `none`, `tbd`, ...) are
+refused. The value runs to the end of the field, so multi-word names need no quotes (`by: Acme Platform Lead`).
+
+- `task.mjs add ... --by "<session>"` (or `by=<session>`). Without it the default is the app's PM session: the
+  `.maplelens/desk.json` `pmSession` (a name, or a session id that resolves to the desk's session title when it knows it,
+  else the id as configured), else `maple.config.json` `maplework.pmSession`, else `add` refuses before allocating an ID.
+- `task.mjs set <ID> by=` is refused on an open task (even a legacy one): name the owner session instead.
+- Same added-only enforcement as D096 (`check-ledger.mjs`, `ledger-guard`, pre-commit hook): an old by-less task never
+  blocks an unrelated edit while ledgers backfill; a new open task without `by:`, or an edit that makes it `owner`/`me`, is refused.
+
 ## Use
 
 ```
-node plugin/scripts/docs/task.mjs add "Title" --planned 2026-12-10     # or planned=2026-12-10
+node plugin/scripts/docs/task.mjs add "Title" --planned 2026-12-10 --by "pm-myapp"   # planned=DATE also works; --by defaults to the PM session
 node plugin/scripts/docs/task.mjs set 42 status=blocked depends=#T41
 node plugin/scripts/docs/task.mjs set 42 status=blocked waits="owner — approve the cost"
 node plugin/scripts/docs/check-ledger.mjs docs/tasks.md [--warn] [--json]   # `#T### — what is missing`

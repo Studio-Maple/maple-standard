@@ -4,6 +4,8 @@
  * that waits (status blocked) names a machine-readable trigger: `depends: #T###` or `waits: <owner|session X|event Y> — <what>`.
  * `blocks:` stays the human description and never satisfies the rule. An `open` task with a past `planned` date
  * and no depends/waits is OVERDUE: a warning, never a refusal.
+ * The owner-session rule (D098) lives here too: every open task carries `by: <session name>`, the name of its responsible
+ * owner session. Never a person or a placeholder (`by: owner`, `by: me`).
  *
  * Self-contained on purpose (node builtins only): the pre-commit hook installer copies this one file into the repo's
  * maple-hooks dir, and task.mjs / the PreToolUse guard import the same functions, so there is one definition of the rule.
@@ -23,10 +25,13 @@ import { fileURLToPath } from "node:url";
 const taskLine = /^- \[([ x])\] \*\*#T(\d+) — (.*?)\.\*\*(.*)$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DEPENDS = /^#T\d+(?:\s*[, ]\s*#T\d+)*$/;
-const WAITS = /^(?:owner|session\s+\S+|event\s+\S.*?)\s+[—–-]\s+\S/;
+const WAITS = /^(?:owner|session\s+(?:"[^"\n]+"|(?!")\S+)|event\s+\S.*?)\s+[—–-]\s+\S/;
 const CLOSED = new Set(["done", "cancelled"]);
 
-export const EXAMPLE = "e.g. `planned: 2026-12-10`, and for a waiting task `depends: #T921` or `waits: owner — approve the cost`";
+export const EXAMPLE = "e.g. `planned: 2026-12-10`, `by: pm-myapp` (the owner SESSION, never a person), and for a waiting task `depends: #T921` or `waits: owner — approve the cost`";
+
+/** Values that name a person or a placeholder, not a session (D098). Compared case-insensitively. */
+export const NOT_A_SESSION = new Set(["owner", "me", "myself", "i", "user", "human", "nobody", "none", "n/a", "tbd", "unassigned", "?"]);
 
 export const todayLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
@@ -56,10 +61,13 @@ export function problemsOf(task, today = todayLocal()) {
   const planned = f.planned ?? "";
   if (!planned) errors.push("missing `planned: YYYY-MM-DD` (every open task is scheduled; an estimate is fine)");
   else if (!DATE.test(planned)) errors.push(`\`planned: ${planned}\` is not a date (use YYYY-MM-DD)`);
+  const by = (f.by ?? "").trim();
+  if (!by) errors.push("missing `by: <session name>` (every open task names its owner session, e.g. `by: pm-myapp`; a session, not a person)");
+  else if (NOT_A_SESSION.has(by.toLowerCase())) errors.push(`\`by: ${by}\` is not a session name (name the responsible owner SESSION, e.g. \`by: pm-myapp\`; not \`owner\` or \`me\`)`);
   if (f.depends !== undefined && f.depends !== "" && !DEPENDS.test(f.depends)) errors.push(`\`depends: ${f.depends}\` is malformed (use \`depends: #T921\` or \`depends: #T921, #T922\`)`);
   if (f.waits !== undefined && f.waits !== "" && !WAITS.test(f.waits)) errors.push(`\`waits: ${f.waits}\` is malformed (use \`waits: owner — <what>\`, \`waits: session <name> — <what>\` or \`waits: event <date or description> — <what>\`)`);
   const trigger = Boolean(f.depends) || Boolean(f.waits);
-  if (status === "blocked" && !trigger) errors.push("blocked but waits on nothing machine-readable: add `depends: #T###` or `waits: owner — <what>` / `waits: session <name> — <what>` / `waits: event <date or description> — <what>` (`blocks:` alone is only the human description)");
+  if (status === "blocked" && !trigger) errors.push("blocked but waits on nothing machine-readable: add `depends: #T###` or `waits: owner — <what>` / `waits: session <name or \"title with spaces\"> — <what>` / `waits: event <date or description> — <what>` (`blocks:` alone is only the human description)");
   if (status === "open" && !trigger && DATE.test(planned) && planned < today) warnings.push(`overdue: planned ${planned} has passed and nobody is on it (start it, replan, or add depends/waits)`);
   return { errors, warnings };
 }
@@ -126,7 +134,7 @@ ${USAGE}`); return 2; }
   if (staged) {
     const bad = checkStaged(repo, today);
     if (json) console.log(JSON.stringify({ ok: bad.length === 0, files: bad }, null, 2));
-    else for (const b of bad) console.error(`ledger flow rule (D096): ${b.file} adds violations:\n${formatViolations(b.violations).replace(/^/gm, "  ")}\n  ${EXAMPLE}`);
+    else for (const b of bad) console.error(`ledger flow rule (D096, D098): ${b.file} adds violations:\n${formatViolations(b.violations).replace(/^/gm, "  ")}\n  ${EXAMPLE}`);
     return bad.length && !warn ? 1 : 0;
   }
   if (!files.length) { console.error(USAGE); return 2; }

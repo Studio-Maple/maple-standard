@@ -5,6 +5,14 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-09
+
+Plugin v0.30.0: every open ledger task names its owner session (D098).
+
+- **Owner-session rule (D098).** Every open task carries `by: <session name>`; `by: owner` / `by: me` and other placeholders are refused. Enforced like D096, added violations only, by `check-ledger.mjs`, the PreToolUse `ledger-guard` and the pre-commit hook. `task.mjs add` takes `--by` and otherwise defaults to the PM session (`.maplelens/desk.json` `pmSession`, then new `maple.config.json` `maplework.pmSession`, else refuses); `task.mjs set` cannot clear `by:` on an open task. Doc: `docs/ledger-flow.md`.
+- **`waits: session` accepts a quoted title.** `waits: session "<title with spaces>" — <what>` now validates (sessions are resolved by their desktop title); an unquoted id or handle (`local_...`) still works, an unclosed quote is refused.
+- **`by:` multi-word.** Session names with spaces need no quotes (`by: Acme Platform Lead`); covered by a test.
+
 ## [0.29.0] - 2026-12-09
 
 Plugin v0.29.0 (D097): ticket progress heartbeat, owner-question mirror, boot resume.

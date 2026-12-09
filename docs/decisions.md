@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D098 | 2026-12-09 | Every open ledger task names its owner session
+Owner rule, 2026-12-09. Every open task (not done/cancelled) carries by: <session name>, its responsible owner session; never a person or placeholder (by: owner, by: me are refused). Enforced like D096, added violations only: check-ledger.mjs, ledger-guard, intent-repo pre-commit. task.mjs add takes --by, else defaults to the PM session (desk.json pmSession, then maplework.pmSession, else refuses). Doc: [[ledger-flow]].
+
 ## D097 | 2026-12-09 | Owner queue, auto-resume on boot, 50-min task heartbeat
 Owner, 2026-12-09. (1) Owner questions and owner actions go to one board queue: the task gets waits: owner, and the session moves on. (2) After a reboot, desks and bridges start and PMs get a resume notice automatically. (3) Owner to-dos (tokens, approvals, restarts) live on the board with name and command. (4) A session holding a running ticket must log progress every 50 min, or it is nudged and the board marks it stale.
 

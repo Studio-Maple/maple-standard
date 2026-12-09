@@ -15,7 +15,8 @@ const { evaluate } = await import(pathToFileURL(join(HERE, "..", "..", "hooks", 
 let failed = 0;
 const check = (name, ok, detail = "") => { console.log(`  ${ok ? "PASS" : "FAIL"}  ${name}${detail ? ` — ${detail}` : ""}`); if (!ok) failed++; };
 const TODAY = "2026-12-09";
-const L = (id, fields = {}, box = " ") => `- [${box}] **#T${id} — Title ${id}.** body\n${Object.entries(fields).map(([k, v]) => `  ${k}: ${v}\n`).join("")}\n`;
+// Every fixture task names an owner session (D098) unless the test passes `by: null` to leave it out.
+const L = (id, fields = {}, box = " ") => `- [${box}] **#T${id} — Title ${id}.** body\n${Object.entries({ by: "pm-test", ...fields }).filter(([, v]) => v !== null).map(([k, v]) => `  ${k}: ${v}\n`).join("")}\n`;
 const ledger = (...t) => `# Tasks\n\n## Inbox\n\n${t.join("")}`;
 const ids = (r) => r.violations.map((v) => v.id).join(",");
 const node = (args, o = {}) => spawnSync(process.execPath, args, { encoding: "utf8", ...o });
@@ -36,6 +37,24 @@ const before = ledger(L(1, {}), L(2, { planned: "2026-12-10" }));
 check("pre-existing violations do not count as new", newViolations(before, before.replace("body", "body2"), TODAY).length === 0);
 check("a new violation does", newViolations(before, before + L(9, {}), TODAY).map((v) => v.id).join() === "#T9");
 
+// --- waits: session with a quoted title, and multi-word by:
+const wOk = ['session "Acme Platform Lead" — approve', "session local_abc123 — review", "session pm-app — x", 'session "A" — x'];
+const wBad = ['session "Acme Platform Lead — approve', 'session "" — x', 'session "A B"C — x', 'session "A B" approve'];
+check("waits: session accepts a quoted title with spaces and an unquoted id or handle", wOk.every((w) => checkText(ledger(L(1, { planned: "2026-12-10", status: "blocked", waits: w })), TODAY).violations.length === 0));
+check("waits: session refuses an unclosed quote, an empty title and a missing dash", wBad.every((w) => checkText(ledger(L(1, { planned: "2026-12-10", waits: w })), TODAY).violations.length === 1), JSON.stringify(wBad.map((w) => checkText(ledger(L(1, { planned: "2026-12-10", waits: w })), TODAY).violations.length)));
+check("by: accepts a multi-word session name unquoted", checkText(ledger(L(1, { planned: "2026-12-10", by: "Acme Platform Lead" })), TODAY).violations.length === 0);
+
+// --- owner-session rule (D098)
+r = checkText(ledger(L(1, { planned: "2026-12-10", by: null }), L(2, { planned: "2026-12-10", by: "" }), L(3, { planned: "2026-12-10", by: "pm-app" })), TODAY);
+check("D098: open task with a missing or empty by: fails", ids(r) === "#T1,#T2" && /missing `by:/.test(r.violations[0].problem) && /pm-myapp/.test(r.violations[0].problem), JSON.stringify(r.violations));
+r = checkText(ledger(L(1, { planned: "2026-12-10", by: "owner" }), L(2, { planned: "2026-12-10", by: "me" }), L(3, { planned: "2026-12-10", by: "Owner" })), TODAY);
+check("D098: by: owner and by: me (any case) are refused with an example", ids(r) === "#T1,#T2,#T3" && r.violations.every((v) => /not a session name/.test(v.problem) && /by: pm-/.test(v.problem)), JSON.stringify(r.violations));
+check("D098: every open status needs by (review, failed, in progress, blocked)", ["review", "failed", "in progress"].every((st) => ids(checkText(ledger(L(1, { planned: "2026-12-10", status: st, by: null })), TODAY)) === "#T1"));
+check("D098: done and cancelled and checked tasks are exempt", checkText(ledger(L(1, { status: "done", by: null }), L(2, { status: "cancelled", by: "owner" }), L(3, { by: null }, "x")), TODAY).violations.length === 0);
+const oldBad = ledger(L(1, { planned: "2026-12-10", by: null }));
+check("D098 added-only: an old by-less task passes an unrelated edit, a new one fails", newViolations(oldBad, oldBad.replace("body", "body2"), TODAY).length === 0 && newViolations(oldBad, oldBad + L(2, { planned: "2026-12-10", by: null }), TODAY).map((v) => v.id).join() === "#T2");
+check("D098 added-only: changing an old by-less task to by: owner is a NEW violation", newViolations(oldBad, oldBad.replace("  planned: 2026-12-10\n", "  planned: 2026-12-10\n  by: owner\n"), TODAY).map((v) => v.id).join() === "#T1");
+
 // --- CLI
 const base = realpathSync(mkdtempSync(join(tmpdir(), "maple-ledger-")));
 try {
@@ -55,8 +74,8 @@ try {
   const repo = join(base, "repo"); mkdirSync(repo);
   node(["-e", "0"]); spawnSync("git", ["init", "-q"], { cwd: repo });
   const tasks = join(repo, "tasks.md");
-  writeFileSync(join(repo, "maple.config.json"), JSON.stringify({ docs: { tasks } }));
-  writeFileSync(tasks, ledger(L(1, { planned: "2026-12-10" }), L(2, {})));
+  writeFileSync(join(repo, "maple.config.json"), JSON.stringify({ docs: { tasks }, maplework: { pmSession: "pm-config" } }));
+  writeFileSync(tasks, ledger(L(1, { planned: "2026-12-10" }), L(2, { by: null })));
   const env = { ...process.env, MAPLE_ID_STORE_DIR: join(base, "ids"), MAPLE_ID_SHARED: "0", MAPLE_TODAY: TODAY };
   const t = (...a) => node([TASK, "--root", repo, ...a], { env });
   p = t("add", "No date");
@@ -69,6 +88,54 @@ try {
   check("add --planned works (and takes depends)", p.status === 0 && /planned: 2026-12-12/.test(readFileSync(tasks, "utf8")), p.stderr);
   p = t("add", "Inline date", "planned=2026-12-13");
   check("add accepts planned=DATE as key=value", p.status === 0, p.stderr);
+  // owner-session rule (D098)
+  const body = () => readFileSync(tasks, "utf8");
+  check("D098: add without --by defaults to maplework.pmSession from maple.config.json", /Inline date[\s\S]*by: pm-config/.test(body()) && /Good[\s\S]*by: pm-config/.test(body()));
+  p = t("add", "Explicit", "--planned", "2026-12-14", "--by", "pm-explicit");
+  check("D098: --by names the owner session", p.status === 0 && /Explicit[\s\S]*by: pm-explicit/.test(body()) && !/Explicit[^]*?by: pm-config[^]*?Explicit/.test(body()), p.stderr);
+  const beforeBad = body();
+  for (const v of ["owner", "me"]) {
+    p = t("add", `Bad by ${v}`, "--planned", "2026-12-14", "--by", v);
+    check(`D098: add --by ${v} is refused with an example, no ID burned`, p.status !== 0 && /not a session name/.test(p.stderr) && /by: pm-/.test(p.stderr) && body() === beforeBad, p.stderr);
+  }
+  p = t("add", "Empty by", "--planned", "2026-12-14", "--by", "");
+  check("D098: add --by '' is refused", p.status !== 0 && body() === beforeBad, p.stderr);
+  p = t("set", "1", "by=");
+  check("D098: set cannot clear by: on an open task", p.status !== 0 && /cannot be cleared/.test(p.stderr) && /#T1 [^]*?by: pm-config/.test(body().split("**#T1 ")[1] ?? "") === false || /by: pm-config/.test(body()), p.stderr);
+  p = t("set", "2", "by=");
+  check("D098: set by= is refused even on a legacy by-less open task", p.status !== 0 && /cannot be cleared/.test(p.stderr), p.stderr);
+  p = t("set", "1", "by=owner");
+  check("D098: set by=owner is refused", p.status !== 0 && /not a session name/.test(p.stderr), p.stderr);
+  p = t("set", "1", "by=pm-other");
+  check("D098: set by=<session> works", p.status === 0 && /by: pm-other/.test(body()), p.stderr);
+  // defaults: desk.json pmSession (name, id with title, id without title) beats config; none anywhere refuses
+  const dproj = (name, desk, cfg) => {
+    const d = join(base, name); mkdirSync(join(d, ".maplelens"), { recursive: true }); spawnSync("git", ["init", "-q"], { cwd: d });
+    const lf = join(d, "tasks.md"); writeFileSync(lf, ledger()); writeFileSync(join(d, "maple.config.json"), JSON.stringify({ docs: { tasks: lf }, ...cfg }));
+    if (desk) writeFileSync(join(d, ".maplelens", "desk.json"), JSON.stringify(desk));
+    return { d, lf };
+  };
+  const addIn = (P, ...extra) => node([TASK, "--root", P.d, "add", "X", "--planned", "2026-12-14", ...extra], { env });
+  let P = dproj("d-name", { pmSession: "pm-desk" }, { maplework: { pmSession: "pm-config" } });
+  p = addIn(P);
+  check("D098: default comes from desk.json pmSession (wins over config)", p.status === 0 && /by: pm-desk/.test(readFileSync(P.lf, "utf8")) && !/pm-config/.test(readFileSync(P.lf, "utf8")), p.stderr);
+  const SID = "3f2b8c1e-5d4a-4e6b-9c7d-0a1b2c3d4e5f";
+  P = dproj("d-id-title", { pmSession: SID, sessions: [{ id: SID, title: "PM Demo App" }] }, {});
+  p = addIn(P);
+  check("D098: a desk pmSession id resolves to the session title when the desk knows it", p.status === 0 && /by: PM Demo App/.test(readFileSync(P.lf, "utf8")), p.stderr);
+  P = dproj("d-id-notitle", { pmSession: SID }, {});
+  p = addIn(P);
+  check("D098: a desk pmSession id without a known title is used as configured", p.status === 0 && new RegExp(`by: ${SID}`).test(readFileSync(P.lf, "utf8")), p.stderr);
+  P = dproj("d-cfg", { intentRepo: "x" }, { maplework: { pmSession: "pm-config" } });
+  mkdirSync(join(P.d, "x"), { recursive: true }); writeFileSync(join(P.d, "x", "tasks.md"), ledger());
+  p = addIn(P);
+  check("D098: no desk pmSession falls back to maplework.pmSession", p.status === 0 && /by: pm-config/.test(readFileSync(join(P.d, "x", "tasks.md"), "utf8")), p.stderr);
+  P = dproj("d-none", { intentRepo: "x" }, {});
+  mkdirSync(join(P.d, "x"), { recursive: true }); writeFileSync(join(P.d, "x", "tasks.md"), ledger());
+  p = addIn(P);
+  check("D098: no default anywhere refuses with a clear message and writes nothing", p.status !== 0 && /no default PM session/.test(p.stderr) && /--by/.test(p.stderr) && /pmSession/.test(p.stderr) && !/#T/.test(readFileSync(join(P.d, "x", "tasks.md"), "utf8")), p.stderr);
+  p = addIn(P, "--by", "pm-flag");
+  check("D098: --by works with no default configured", p.status === 0 && /by: pm-flag/.test(readFileSync(join(P.d, "x", "tasks.md"), "utf8")), p.stderr);
   p = t("set", "1", "status=blocked");
   check("set status=blocked without depends/waits is refused", p.status !== 0 && /blocked but waits on nothing/.test(p.stderr) && !/blocked/.test(readFileSync(tasks, "utf8").split("#T1 ")[1].split("- [")[0]), p.stderr);
   p = t("set", "1", "status=blocked", "waits=owner — approve the cost");
@@ -101,8 +168,14 @@ try {
   check("guard: Write adding a violation is denied", !!g.deny && /#T3 — missing/.test(g.deny), g.deny);
   g = await run("Write", { file_path: ptasks, content: content + L(3, { planned: "2026-12-11" }) });
   check("guard: Write that adds nothing bad is allowed despite pre-existing #T1", !g.deny);
-  g = await run("Edit", { file_path: ptasks, old_string: "body\n  planned: 2026-12-10", new_string: "body" });
+  g = await run("Edit", { file_path: ptasks, old_string: "  planned: 2026-12-10\n", new_string: "" });
   check("guard: Edit removing planned is denied", !!g.deny && /#T2/.test(g.deny), g.deny);
+  g = await run("Write", { file_path: ptasks, content: content + L(3, { planned: "2026-12-11", by: null }) });
+  check("guard D098: Write adding an open task without by: is denied", !!g.deny && /#T3 — missing `by:/.test(g.deny), g.deny);
+  g = await run("Write", { file_path: ptasks, content: content + L(3, { planned: "2026-12-11", by: "me" }) });
+  check("guard D098: Write adding by: me is denied", !!g.deny && /#T3 — `by: me`/.test(g.deny), g.deny);
+  g = await run("Write", { file_path: ptasks, content: content + L(3, { status: "done", by: null }) });
+  check("guard D098: a done task without by: is allowed", !g.deny, g.deny);
   g = await run("Edit", { file_path: ptasks, old_string: "Title 1", new_string: "Renamed" });
   check("guard: Edit on a legacy-violating task (unrelated) is allowed", !g.deny);
   g = await run("MultiEdit", { file_path: ptasks, edits: [{ old_string: "Title 2", new_string: "Two" }, { old_string: "planned: 2026-12-10", new_string: "status: blocked\n  planned: 2026-12-10" }] });
@@ -175,6 +248,12 @@ try {
   writeFileSync(ia, ledger(L(1, { planned: "2026-12-10" })));
   gi("add", "."); c = gi("commit", "-m", "clean");
   check("hook: clean commit passes", c.status === 0, c.stderr);
+  writeFileSync(ia, ledger(L(1, { planned: "2026-12-10" }), L(2, { planned: "2026-12-10", by: null })));
+  gi("add", "."); c = gi("commit", "-m", "adds by-less task");
+  check("hook D098: commit adding an open task without by: is refused", c.status !== 0 && /#T2 — missing `by:/.test(c.stderr), c.stderr);
+  writeFileSync(ia, ledger(L(1, { planned: "2026-12-10" }), L(2, { planned: "2026-12-10", by: "owner" })));
+  gi("add", "."); c = gi("commit", "-m", "adds by owner");
+  check("hook D098: commit adding by: owner is refused", c.status !== 0 && /not a session name/.test(c.stderr), c.stderr);
   writeFileSync(ia, ledger(L(1, { planned: "2026-12-10" }), L(2, {})));
   gi("add", "."); c = gi("commit", "-m", "adds violation");
   check("hook: commit adding a violation is refused (nested folder tasks.md)", c.status !== 0 && /#T2 — missing/.test(c.stderr), c.stderr);

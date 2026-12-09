@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import { resolveDocsConfig } from "./lib/config.mjs";
 import { allocateAndInsert } from "./next-task-id.mjs";
 import { setTaskFields } from "../agent-wt/task-fields.mjs";
-import { intentLedgerPath } from "./lib/intent.mjs";
-import { EXAMPLE, problemsOf, tasksIn } from "./check-ledger.mjs";
+import { intentLedgerPath, resolvePmSession } from "./lib/intent.mjs";
+import { EXAMPLE, isClosed, problemsOf, tasksIn } from "./check-ledger.mjs";
 
 const STATUSES = new Set(["open", "in progress", "blocked", "review", "done", "failed", "cancelled"]);
 const KEYS = new Set(["status", "priority", "area", "plain", "goal", "size", "worktree", "landed", "blocks", "by", "planned", "due", "depends", "parent", "phases", "phase", "waits"]);
@@ -17,7 +17,7 @@ const taskLine = /^- \[([ x])\] \*\*#T(\d+) — (.*?)\.\*\*(.*)$/;
 
 const USAGE = `usage: task.mjs [--root <repo> | --app <tenant>] <command> [args]
   list [--status <status>]
-  add <title> --planned YYYY-MM-DD [--body <text>] [--section <name>] [--set key=value ...]
+  add <title> --planned YYYY-MM-DD [--by "<session>"] [--body <text>] [--section <name>] [--set key=value ...]
   set <ID> key=value [key=value ...]
   done <ID>
   title <ID> "<new title>"
@@ -69,7 +69,7 @@ function parse(argv) {
   const args = [];
   // Strict flags over the WHOLE argv: help anywhere prints usage; any flag outside the known set is a usage error (exit 2).
   // Task IDs and key=value pairs never start with "-", so this cannot swallow a legitimate argument.
-  const VALUE_FLAGS = new Set(["--root", "--app", "--status", "--body", "--section", "--planned", "--set"]);
+  const VALUE_FLAGS = new Set(["--root", "--app", "--status", "--body", "--section", "--planned", "--by", "--set"]);
   if (argv.includes("--help") || argv.includes("-h")) return { help: true };
   for (let i = 0; i < argv.length; i++) {
     if (VALUE_FLAGS.has(argv[i])) i++;
@@ -95,7 +95,7 @@ function enforceFlow(beforeText, afterText, ref, today) {
   if (!after) return;
   const had = new Set(before ? problemsOf(before, today).errors : []);
   const added = problemsOf(after, today).errors.filter((e) => !had.has(e));
-  if (added.length) fail(`refused (ledger flow rule D096) for ${ref}:\n  - ${added.join("\n  - ")}\n  ${EXAMPLE}`);
+  if (added.length) fail(`refused (ledger flow rule D096, owner-session rule D098) for ${ref}:\n  - ${added.join("\n  - ")}\n  ${EXAMPLE}`);
 }
 function write(file, text) { writeFileSync(file, text, "utf8"); }
 
@@ -125,15 +125,23 @@ export async function run(argv, env = process.env) {
       if (rest[i] === "--body") body = rest[++i] ?? fail("--body requires a value");
       else if (rest[i] === "--section") section = rest[++i] ?? fail("--section requires a value");
       else if (rest[i] === "--planned") fields.push(parseField(`planned=${rest[++i] ?? fail("--planned requires YYYY-MM-DD")}`));
+      else if (rest[i] === "--by") fields.push(parseField(`by=${rest[++i] ?? fail("--by requires a session name")}`));
       else if (rest[i] === "--set") fields.push(parseField(rest[++i] ?? fail("--set requires key=value")));
       // Accept `--set a=b c=d` as well as repeated --set flags.
       else if (rest[i].includes("=")) fields.push(parseField(rest[i]));
       else if (rest[i].startsWith("-")) usageFail(`unknown flag: ${rest[i]}`);
       else fail(`unknown argument: ${rest[i]}`);
     }
+    // Owner-session rule (D098): `by:` comes from --by / by=, else the app's PM session (desk.json, then maple.config.json).
+    if (!fields.some(([k]) => k === "by")) {
+      const pm = resolvePmSession(root);
+      if (!pm) fail(`refused (owner-session rule D098): a new task needs \`by: <session name>\` and this app has no default PM session.
+  Pass --by "<session>" (e.g. add "Title" --planned 2026-12-10 --by "pm-myapp"), or set pmSession in .maplelens/desk.json or maple.config.json maplework.pmSession.`);
+      fields.push(["by", pm]);
+    }
     // Refuse BEFORE allocating, so a refused add does not burn an ID.
     const bad = problemsOf({ checked: false, fields: Object.fromEntries(fields) }, env.MAPLE_TODAY || undefined).errors;
-    if (bad.length) fail(`refused (ledger flow rule D096): a new task needs a planned date (and a trigger if it waits).\n  - ${bad.join("\n  - ")}\n  e.g. add "Title" --planned 2026-12-10   (or planned=2026-12-10)`);
+    if (bad.length) fail(`refused (ledger flow rule D096, owner-session rule D098): a new task needs a planned date and an owner session (and a trigger if it waits).\n  - ${bad.join("\n  - ")}\n  e.g. add "Title" --planned 2026-12-10 --by "pm-myapp"   (or planned=2026-12-10 by=pm-myapp)`);
     const id = await allocateAndInsert({ kind: "task", section, title, body, paths: { tasks: file }, env, root });
     if (fields.length) write(file, setTaskFields(readFileSync(file, "utf8"), id, fields));
     return `Added ${id}: ${title}`;
@@ -145,6 +153,8 @@ export async function run(argv, env = process.env) {
     const text = readFileSync(file, "utf8");
     requireTask(text, ref);
     const next = setTaskFields(text, ref, fields);
+    const clearsBy = fields.some(([k, v]) => k === "by" && !v.trim());
+    if (clearsBy && !isClosed(tasksIn(next).find((t) => t.id === ref))) fail(`refused (owner-session rule D098) for ${ref}: \`by:\` cannot be cleared on an open task; name the owner session instead (set ${ref} by="pm-myapp").`);
     enforceFlow(text, next, ref, env.MAPLE_TODAY || undefined);
     write(file, next);
     return `Updated ${ref}: ${fields.map(([k, v]) => `${k}=${v}`).join(", ")}`;

@@ -132,6 +132,8 @@ await t("maplework block validates: tickets mode enum, writeTokenRef string, no 
   assert.deepEqual(validateConfig({ ...base, maplework: { tickets: "block", writeTokenRef: "Some-Target" } }), []);
   assert.deepEqual(validateConfig({ ...base, maplework: {} }), []);
   const bad = (m) => validateConfig({ ...base, maplework: m }).join(String.fromCharCode(10));
+  assert.deepEqual(validateConfig({ ...base, maplework: { pmSession: "pm-app" } }), []);
+  assert.match(bad({ pmSession: "" }), /maplework.pmSession/);
   assert.match(bad({ tickets: "strict" }), /maplework.tickets/);
   assert.match(bad({ writeTokenRef: "" }), /maplework.writeTokenRef/);
   assert.deepEqual(validateConfig({ ...base, maplework: { heartbeatMinutes: 30 } }), []);
@@ -139,7 +141,7 @@ await t("maplework block validates: tickets mode enum, writeTokenRef string, no 
   assert.ok(bad({ extra: 1 }).length > 0);
   assert.ok(validateConfig({ ...base, maplework: "x" }).length > 0);
   const schema = JSON.parse(readFileSync(join(HERE, "..", "..", "schema", "maple.config.schema.json"), "utf8")).properties.maplework;
-  assert.deepEqual(Object.keys(schema.properties).sort(), ["heartbeatMinutes", "tickets", "writeTokenRef"]);
+  assert.deepEqual(Object.keys(schema.properties).sort(), ["heartbeatMinutes", "pmSession", "tickets", "writeTokenRef"]);
 });
 
 await t("heartbeat block validates: https url (http only localhost), credential required, roles non-empty, no unknown keys", () => {

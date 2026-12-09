@@ -30,7 +30,7 @@ is untouched by the generator.
 - [[docker]] — why local Supabase/Docker stacks were auto-starting on every boot, the one-line fix that also makes idle-time honest, and the 14-day archive-candidate rule enforced via /docker-audit.
 - [[gaps]] — things the owner flagged as missing or wrong. Check at session start.
 - [[heartbeat]] — opt-in beta that lets a long-running PM or lead session report that it is alive to a MapleLens heartbeat monitor from a hook, so the owner is paged when the beats stop, even while the MapleWork desk is asleep.
-- [[ledger-flow]] — every open task carries a planned date and, when it waits, a machine-readable trigger (depends or waits); where the rule is enforced (task.mjs, the PreToolUse ledger guard, the intent-repo pre-commit hook) and what it cannot catch.
+- [[ledger-flow]] — every open task carries a planned date, the owner session that is responsible for it (by:) and, when it waits, a machine-readable trigger (depends or waits); where the rule is enforced (task.mjs, the PreToolUse ledger guard, the intent-repo pre-commit hook) and what it cannot catch.
 - [[log]] — append-only session history (`S###`, 1-2 sentences each).
 - [[loop-pack]] — the dev-burner overnight loop pack, four autonomous loops, the orchestrator, morning review.
 - [[maplelens]] — MapleLens error tracker: shared core vs. per-instance config, deploy runbook, the MCP contract `/sweep-errors` reads.

@@ -32,7 +32,7 @@ const CHAIN = "# maple-ledger-chain: ";
 
 export function stub(common, chain = "") {
   return `#!/bin/sh
-${MARK} ledger flow rule (D096), written by install-ledger-hook.mjs. Do not edit.
+${MARK} ledger flow rule (D096) and owner-session rule (D098), written by install-ledger-hook.mjs. Do not edit.
 # Refuses a commit that adds a violation to any staged tasks.md. Fails CLOSED when the checker or node is missing.
 ${chain ? `${CHAIN}${chain}
 ` : ""}for v in $(git rev-parse --local-env-vars 2>/dev/null); do unset "$v"; done

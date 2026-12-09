@@ -53,3 +53,27 @@ export function intentLedgerFile(root, name = "tasks.md", desk = readDesk(root))
   const dir = intentLedgerDir(root, desk);
   return dir ? resolve(dir, name) : null;
 }
+
+const SESSION_ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?:local|session|cse|cc)_\S+)$/i;
+const titleOf = (v) => str(v?.title) ?? str(v?.name);
+
+/**
+ * The app's PM session name (the default `by:` of a new task, D098), or null. Order:
+ *   1. <root>/.maplelens/desk.json `pmSession`: a name, an `{ id, title|name }` object, or a session id. An id resolves to its
+ *      title when the desk knows it (`pmSessionTitle`, or `sessions` as an `{ id: title|{title} }` map or `[{ id, title }]` list);
+ *      otherwise the configured value is used as-is.
+ *   2. else <root>/maple.config.json `maplework.pmSession`.
+ */
+export function resolvePmSession(root, desk = readDesk(root)) {
+  const raw = desk?.pmSession;
+  if (raw && typeof raw === "object") {
+    const name = titleOf(raw) ?? str(raw.id);
+    if (name) return name;
+  } else if (str(raw)) {
+    if (!SESSION_ID.test(raw)) return raw;
+    const list = Array.isArray(desk.sessions) ? desk.sessions : Object.entries(desk.sessions ?? {}).map(([id, v]) => (typeof v === "string" ? { id, title: v } : { id, ...v }));
+    const hit = list.find((s) => s?.id === raw);
+    return str(desk.pmSessionTitle) ?? titleOf(hit) ?? raw;
+  }
+  return str(readJson(resolve(root, "maple.config.json"))?.maplework?.pmSession);
+}

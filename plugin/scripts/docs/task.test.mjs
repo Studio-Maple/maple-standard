@@ -15,12 +15,12 @@ try {
   const repo = join(base, "repo"); mkdirSync(repo);
   spawnSync("git", ["init"], { cwd: repo, encoding: "utf8" });
   const tasks = join(base, "ledger.md");
-  writeFileSync(join(repo, "maple.config.json"), JSON.stringify({ docs: { tasks } }));
+  writeFileSync(join(repo, "maple.config.json"), JSON.stringify({ docs: { tasks }, maplework: { pmSession: "pm-test" } }));
   writeFileSync(tasks, "# Tasks\n\n## Inbox\n\n- [ ] **#T106 — Existing.** body\n", "utf8");
   const env = { MAPLE_ID_STORE_DIR: join(base, "ids") };
 
-  let r = run(["--root", repo, "add", "Allocated", "--body", "new body", "--planned", "2026-12-20", "--set", "priority=P1", "--set", "status=review"], env);
-  check("add allocates and inserts fields", r.status === 0 && /Added #T107: Allocated/.test(r.stdout) && /#T107 — Allocated\.\*\* new body\n  planned: 2026-12-20\n  priority: P1\n  status: review/.test(readFileSync(tasks, "utf8")), r.stderr.trim());
+  let r = run(["--root", repo, "add", "Allocated", "--body", "new body", "--planned", "2026-12-20", "--by", "pm-x", "--set", "priority=P1", "--set", "status=review"], env);
+  check("add allocates and inserts fields", r.status === 0 && /Added #T107: Allocated/.test(r.stdout) && /#T107 — Allocated\.\*\* new body\n  planned: 2026-12-20\n  by: pm-x\n  priority: P1\n  status: review/.test(readFileSync(tasks, "utf8")), r.stderr.trim());
   r = run(["--root", repo, "set", "107", "area=board", "status=blocked", "depends=#T106"], env);
   check("set updates valid fields", r.status === 0 && /area: board/.test(readFileSync(tasks, "utf8")) && /status: blocked/.test(readFileSync(tasks, "utf8")), r.stderr.trim());
   r = run(["--root", repo, "set", "107", "bogus=value"], env);

@@ -68,7 +68,7 @@ export function check(ctx) {
     const before = existsSync(file) ? readFileSync(file, "utf8") : "";
     const added = newViolations(before, after, process.env.MAPLE_TODAY || undefined);
     if (!added.length) return undefined;
-    return verdict(`Ledger write blocked (flow rule D096): this edit adds ${added.length} violation(s) to the tasks ledger:\n${formatViolations(added)}\n${EXAMPLE}. Fix the text of the edit, or use \`node plugin/scripts/docs/task.mjs set|add\`.`);
+    return verdict(`Ledger write blocked (flow rule D096, owner-session rule D098): this edit adds ${added.length} violation(s) to the tasks ledger:\n${formatViolations(added)}\n${EXAMPLE}. Fix the text of the edit, or use \`node plugin/scripts/docs/task.mjs set|add\`.`);
   }
   if (ctx.tool !== "Bash" && ctx.tool !== "PowerShell") return undefined;
   for (const seg of ctx.segments()) {
@@ -79,7 +79,7 @@ export function check(ctx) {
     if (seg.verb === "sed" && seg.args.some((a) => /^(-[a-z]*i|--in-place)/.test(a.text))) targets.push(...plain.map((a) => a.text));
     if (PS_WRITERS.has(seg.verb)) targets.push(...plain.map((a) => a.text));
     if (targets.some((t) => isLedger(t, base, files))) {
-      return verdict("Ledger write blocked (flow rule D096): a shell write to the tasks ledger cannot be validated before it runs. Use `node plugin/scripts/docs/task.mjs add|set|done` (it validates), or the Edit tool (the resulting content is validated).");
+      return verdict("Ledger write blocked (flow rule D096, owner-session rule D098): a shell write to the tasks ledger cannot be validated before it runs. Use `node plugin/scripts/docs/task.mjs add|set|done` (it validates), or the Edit tool (the resulting content is validated).");
     }
   }
   return undefined;

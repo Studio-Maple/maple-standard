@@ -372,6 +372,12 @@ preamble.mjs` and `frontmatter.mjs` for the parser and its documented
 limits (flat `key: value` + inline `[a, b]` arrays only — no new
 dependency, not a general YAML parser).
 
+### `maplework.pmSession` — default owner session of new tasks (D098)
+
+| Key | Default | Notes |
+|---|---|---|
+| `maplework.pmSession` | none | name of the app's PM session. `task.mjs add` uses it as `by:` when `--by` is not given and `.maplelens/desk.json` has no `pmSession` (the desk wins; an id resolves to its session title when the desk knows it). With no default anywhere, `add` refuses. A session name, never a person. See `docs/ledger-flow.md`. |
+
 ### `errorTracker.*` — used by `/heal` (#T9, not yet implemented)
 
 | Key | Default | Notes |

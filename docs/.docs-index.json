@@ -181,7 +181,7 @@
     },
     {
       "path": "docs/ledger-flow.md",
-      "title": "Ledger flow rule (planned date + waits-on trigger)",
+      "title": "Ledger flow rule (planned date, owner session, waits-on trigger)",
       "topic": "root",
       "audience": "agents and the owner writing or backfilling tasks.md",
       "authoritative_for": [

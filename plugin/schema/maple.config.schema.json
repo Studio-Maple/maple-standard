@@ -484,7 +484,8 @@
       "properties": {
         "tickets": { "enum": ["off", "warn", "block"], "description": "Enforcement mode. Default warn (allow + warning); block denies edits and git commit without a ticket; off disables. A desk that is down or not configured never blocks." },
         "heartbeatMinutes": { "type": "integer", "minimum": 1, "default": 50, "description": "Progress heartbeat (D097): a session holding a ticket with no /ticket log for this many minutes is nudged to log one (at most once per 10 min). Default 50." },
-        "writeTokenRef": { "type": "string", "minLength": 1, "description": "Credential Manager target of the desk WRITE token. Never read by the hooks: injected into the desk client by maple-secret as MAPLELENS_WRITE_TOKEN. Absent = desk not configured (tickets warn, never block)." }
+        "writeTokenRef": { "type": "string", "minLength": 1, "description": "Credential Manager target of the desk WRITE token. Never read by the hooks: injected into the desk client by maple-secret as MAPLELENS_WRITE_TOKEN. Absent = desk not configured (tickets warn, never block)." },
+        "pmSession": { "type": "string", "minLength": 1, "description": "Name of the app's PM session: the default `by:` of a task added through task.mjs when .maplelens/desk.json has no pmSession (owner-session rule D098, docs/ledger-flow.md). A session name, never a person." }
       }
     },
 
