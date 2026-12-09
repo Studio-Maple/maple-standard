@@ -5,6 +5,13 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-09
+
+Plugin v0.34.0: reusable per-app driver (D099, #T20).
+
+- **`scripts/drive/drive.mjs`.** `drive <feature>` opens the running app (never starts a server; `--url`, `drive.url`, or localhost:3000; `--cdp` for Electron), runs the feature's steps from `docs/feature-map.md`, saves `proof.png` and an ARIA `snapshot.yml` under `.maple/drive/<feature>/`, prints one JSON result and exits 1 on fail. Playwright comes from the app's own project; auth is test-account storage state or `${ENV}` only.
+- **Feature map.** Format and `plugin/templates/feature-map.md`; a missing feature fails with the instruction to add its entry, so the map grows along the way. Skill `drive`. Doc: `docs/drive.md`. Tests: `pnpm test:plugin-drive` (unit, in fast), `drive.integration.test.mjs` (real Chromium, heavy).
+
 ## [0.33.0] - 2026-12-09
 
 Plugin v0.33.0: the correction-to-lint loop (D099, #T19): a repeated correction becomes a lint/gate rule whose message states the fix, and old bad examples get swept.

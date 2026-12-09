@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SUITES = ["loops", "agent-wt", "jev", "predeploy", "deps", "prepush", "gate"];
+const SUITES = ["loops", "agent-wt", "jev", "predeploy", "deps", "prepush", "gate", "drive"];
 let failed = 0;
 for (const s of SUITES) {
   const runner = join(SCRIPTS, s, "run-tests.mjs");

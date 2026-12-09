@@ -29,6 +29,7 @@ is untouched by the generator.
 - [[correction-to-lint]] — how a correction seen twice becomes a lint/gate rule whose message states the fix, how old bad examples get swept, and which prose rules in the plugin are already checks.
 - [[decisions]] — decision ledger (`D###` entries, newest first). Check before re-litigating anything.
 - [[docker]] — why local Supabase/Docker stacks were auto-starting on every boot, the one-line fix that also makes idle-time honest, and the 14-day archive-candidate rule enforced via /docker-audit.
+- [[drive]] — one tested CLI that opens a named feature in the running app, saves an accessibility snapshot and proof.png, and prints a JSON result the board attaches; features come from docs/feature-map.md, which grows as features are touched.
 - [[gaps]] — things the owner flagged as missing or wrong. Check at session start.
 - [[heartbeat]] — opt-in beta that lets a long-running PM or lead session report that it is alive to a MapleLens heartbeat monitor from a hook, so the owner is paged when the beats stop, even while the MapleWork desk is asleep.
 - [[ledger-flow]] — every open task carries a planned date, the owner session that is responsible for it (by:) and, when it waits, a machine-readable trigger (depends or waits); where the rule is enforced (task.mjs, the PreToolUse ledger guard, the intent-repo pre-commit hook) and what it cannot catch.

@@ -1,0 +1,80 @@
+// Unit tests for the drive CLI: parser, URL/env helpers, and the failure paths that need no browser.
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { drive } from "./drive.mjs";
+import { expandEnv, parseFeatureMap, resolveBaseUrl, resolveTarget, slug } from "./lib.mjs";
+
+const MAP = `# Feature map
+intro prose is ignored
+
+## login
+- route: /login
+- auth: .auth/user.json
+- steps:
+  - fill: input[name=email] => \${TEST_EMAIL}
+  - click: text=Sign in
+- expect:
+  - url: /home
+  - visible: h1
+- check: heading says Welcome
+
+## broken
+- steps:
+  - bogus: x
+`;
+
+const { features, errors } = parseFeatureMap(MAP);
+assert.deepEqual(Object.keys(features), ["login", "broken"]);
+assert.equal(features.login.route, "/login");
+assert.equal(features.login.auth, ".auth/user.json");
+assert.deepEqual(features.login.steps, [
+  { action: "fill", arg: "input[name=email] => ${TEST_EMAIL}" },
+  { action: "click", arg: "text=Sign in" },
+]);
+assert.deepEqual(features.login.expect, [{ kind: "url", arg: "/home" }, { kind: "visible", arg: "h1" }]);
+assert.deepEqual(features.login.check, ["heading says Welcome"]);
+assert.ok(errors.some((e) => e.includes('unknown step "bogus"')));
+assert.ok(errors.some((e) => e.includes('"broken" has no route')));
+
+assert.equal(resolveBaseUrl({ url: "http://a:1/", config: { url: "http://b" } }), "http://a:1");
+assert.equal(resolveBaseUrl({ config: { url: "http://b" } }), "http://b");
+assert.equal(resolveBaseUrl({ config: {} }), "http://localhost:3000");
+assert.equal(resolveTarget("http://h", "x"), "http://h/x");
+assert.equal(resolveTarget("http://h", "https://o/y"), "https://o/y");
+assert.deepEqual(expandEnv("a${X}b", { X: "1" }), { value: "a1b", missing: [] });
+assert.deepEqual(expandEnv("${NOPE}", {}), { value: "", missing: ["NOPE"] });
+assert.equal(slug("My Feature/1"), "my-feature-1");
+
+const root = mkdtempSync(join(tmpdir(), "drive-"));
+let r = await drive(["login", "--root", root]);
+assert.equal(r.code, 1);
+assert.match(r.result.error, /no docs\/feature-map\.md/);
+
+mkdirSync(join(root, "docs"));
+writeFileSync(join(root, "docs", "feature-map.md"), MAP);
+r = await drive(["checkout", "--root", root]);
+assert.equal(r.code, 1);
+assert.match(r.result.error, /add a "## checkout" entry/);
+assert.match(r.result.error, /Known: login, broken/);
+
+r = await drive(["--list", "--root", root]);
+assert.deepEqual(r.result.features, ["login", "broken"]);
+r = await drive(["--root", root]);
+assert.equal(r.code, 2);
+
+// no playwright in the app project -> clear install message
+r = await drive(["login", "--root", root]);
+assert.equal(r.code, 1);
+assert.match(r.result.error, /playwright is not installed/);
+
+// unreachable app (fake playwright so the reachability check is what fails)
+mkdirSync(join(root, "node_modules", "playwright"), { recursive: true });
+writeFileSync(join(root, "node_modules", "playwright", "package.json"), '{"name":"playwright","main":"i.js"}');
+writeFileSync(join(root, "node_modules", "playwright", "i.js"), "module.exports={chromium:{}};");
+r = await drive(["login", "--root", root, "--url", "http://127.0.0.1:1"]);
+assert.equal(r.code, 1);
+assert.match(r.result.error, /not reachable.*never starts one/);
+
+console.log("drive unit tests: ok");

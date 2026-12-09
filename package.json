@@ -28,6 +28,7 @@
     "test:plugin-secrets": "node plugin/scripts/secrets/run-tests.mjs",
     "test:plugin-rules": "node plugin/scripts/rules/run-tests.mjs",
     "test:plugin-docs": "node plugin/scripts/docs/run-tests.mjs",
+    "test:plugin-drive": "node plugin/scripts/drive/run-tests.mjs",
     "test:plugin-hooks": "node plugin/scripts/hooks/run-tests.mjs",
     "deps:fresh": "node scripts/check-dep-freshness.mjs",
     "test:plugin-prepush": "node plugin/scripts/prepush/run-tests.mjs",

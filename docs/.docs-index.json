@@ -167,6 +167,27 @@
       ]
     },
     {
+      "path": "docs/drive.md",
+      "title": "drive (per-app verification driver)",
+      "topic": "root",
+      "audience": "agents verifying UI changes, and anyone adding a feature to an app's map",
+      "authoritative_for": [
+        "the drive CLI",
+        "the feature-map format",
+        "the drive config keys and result JSON"
+      ],
+      "anchor_type": "code",
+      "anchor_paths": [
+        "plugin/scripts/drive/drive.mjs",
+        "plugin/scripts/drive/lib.mjs",
+        "plugin/skills/drive/SKILL.md",
+        "plugin/templates/feature-map.md",
+        "plugin/scripts/drive/drive.test.mjs",
+        "plugin/scripts/drive/drive.integration.test.mjs"
+      ],
+      "related": []
+    },
+    {
       "path": "docs/gaps.md",
       "title": "Gaps",
       "topic": "root",
