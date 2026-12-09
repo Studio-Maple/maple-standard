@@ -22,7 +22,7 @@ const run = (cwd, cmd, args, env = {}) => spawnSync(cmd, args, { cwd, encoding: 
 const g = (cwd, ...args) => { const r = run(cwd, "git", args); assert.equal(r.status, 0, `git ${args.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
 
 // the gate: records the tip it ran on; red while bad.txt exists in the tree
-writeFileSync(gateScript, `#!/usr/bin/env bash\ngit rev-parse HEAD >> "${posix(gateLog)}"\nif [ -f bad.txt ]; then echo "gate: bad.txt present" >&2; exit 1; fi\nexit 0\n`);
+writeFileSync(gateScript, `#!/usr/bin/env bash\ngit rev-parse HEAD >> "${posix(gateLog)}"\nif [ -f bad.txt ]; then for i in $(seq 1 100); do echo "noise line $i"; done; echo "gate cwd: $(pwd)" >&2; echo "gate: bad.txt present" >&2; exit 7; fi\nexit 0\n`);
 run(base, "git", ["init", "-q", "--bare", "-b", "main", origin]);
 run(base, "git", ["init", "-q", "-b", "main", repo]);
 for (const [k, v] of [["user.email", "t@t"], ["user.name", "t"], ["commit.gpgsign", "false"]]) g(repo, "config", k, v);
@@ -137,6 +137,16 @@ await t("a red gate is bisected to the breaking branch: it is returned, the rest
   for (const s of ["p", "r", "s"]) assert.equal(res[s].code, 0, `${s} should land:\n${res[s].out}`);
   assert.notEqual(res.q.code, 0);
   assert.match(res.q.out, /NOT landed - the gate went red when this branch joined the batch/);
+  // the returned lander prints the owner's failure log: culprit, members, exit code, failing command, output tail
+  const qlog = res.q.out.slice(res.q.out.indexOf("---- land gate failure log"));
+  assert.match(qlog, /culprit: q\n/);
+  assert.match(qlog, /batch members: p q r s\n/);
+  assert.match(qlog, /exit code: 7\n/);
+  assert.match(qlog, /failing command: bash .*gate\.sh/);
+  assert.match(qlog, /bisected over 4 branches in 2 probe\(s\)/);
+  assert.match(qlog, /gate: bad\.txt present/);
+  for (const s of ["p", "r", "s"]) assert.doesNotMatch(res[s].out, /land gate failure log/, `${s} landed: no failure log`);
+  assert.equal(readdirSync(join(queueDir(), "results")).length, 0, "no results or logs left behind");
   refreshOrigin();
   const log = originLog();
   assert.ok(log.includes("p: p.txt") && log.includes("r: r.txt") && log.includes("s: s.txt") && !log.some((l) => l.startsWith("q:")));
@@ -189,6 +199,39 @@ await t("--no-push rebases and gates this branch alone and pushes nothing", asyn
   assert.equal(g(repo, "rev-parse", "origin/main"), before);
   assert.ok(existsSync(dir), "worktree left in place");
   assert.equal(gateRuns(), 1);
+});
+
+await t("a single member whose gate fails gets the log printed: command, exit code, 80-line tail, no local paths", async () => {
+  resetGate();
+  const dir = branch("solo", { "bad.txt": "bad" });
+  const r = await land(dir).done;
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /NOT landed - gate \(gate\) failed on this branch/);
+  assert.ok(r.out.includes("---- land gate failure log"), "log printed:\n" + r.out);
+  const lg = r.out.slice(r.out.indexOf("---- land gate failure log"));
+  assert.match(lg, /culprit: solo\n/);
+  assert.match(lg, /batch members: solo\n/);
+  assert.match(lg, /exit code: 7\n/);
+  assert.match(lg, /--- last 80 of 102 gate output lines ---/);
+  assert.match(lg, /noise line 100\n/);
+  assert.doesNotMatch(lg, /noise line 1\n/, "truncated to the tail");
+  assert.doesNotMatch(lg, /noise line 21\n/, "truncated to the tail");
+  assert.match(lg, /noise line 23\n/, "line 23 is the first of the last 80");
+  assert.equal(lg.split("\n").filter((l) => /^noise line /.test(l)).length, 78, "78 noise lines + cwd + message = 80");
+  assert.match(lg, /gate cwd: <repo>\/\.worktrees\/_land/, "owner paths scrubbed");
+  assert.equal(lg.includes(posix(repo)), false, "the owner repo path is scrubbed from the log");
+  assert.equal(readdirSync(join(queueDir(), "results")).length, 0, "log removed with the verdict");
+  spawnSync("git", ["worktree", "remove", "--force", dir], { cwd: repo });
+  spawnSync("git", ["branch", "-D", "agent/solo"], { cwd: repo });
+});
+
+await t("a green gate writes no failure log", async () => {
+  resetGate();
+  const r = await land(branch("fine", { "fine.txt": "f" })).done;
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /land gate failure log/);
+  assert.equal(readdirSync(join(queueDir(), "results")).length, 0);
+  g(repo, "pull", "-q", "--ff-only", "origin", "main");
 });
 
 try { run(repo, "git", ["worktree", "prune"]); } catch { /* best effort */ }

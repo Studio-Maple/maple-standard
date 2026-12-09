@@ -51,8 +51,8 @@ maple_q_enqueue() {
   export MAPLE_Q_ENTRY="$name"
 }
 
-maple_q_dequeue() { # <entry name>: drop the entry and any verdict
-  rm -f "$MAPLE_Q_DIR/entries/$1" "$MAPLE_Q_DIR/results/$1" 2>/dev/null || true
+maple_q_dequeue() { # <entry name>: drop the entry, its verdict and its failure log
+  rm -f "$MAPLE_Q_DIR/entries/$1" "$MAPLE_Q_DIR/results/$1" "$MAPLE_Q_DIR/results/$1.log" 2>/dev/null || true
 }
 
 # maple_q_live -> array MAPLE_Q_LIVE of entry names (FIFO). Entries whose lander is dead are dropped.
@@ -86,6 +86,59 @@ maple_q_position() {
 maple_q_result() { # <entry> <status> <message> [sha]
   printf 'status=%s\nsha=%s\nmessage=%s\n' "$2" "${4:-}" "$3" >"$MAPLE_Q_DIR/results/$1.tmp"
   mv -f "$MAPLE_Q_DIR/results/$1.tmp" "$MAPLE_Q_DIR/results/$1"
+}
+
+# ── failure logs (v0.31.1) ───────────────────────────────────────────────────
+# A red gate used to print only in the OWNER's terminal. Now the owner captures the gate output and writes
+# results/<entry>.log (before the verdict, atomically) for the branch it returns; that lander prints it.
+MAPLE_Q_LOG_TAIL="${MAPLE_LAND_LOG_TAIL:-80}"
+MAPLE_Q_GATE_OUT=""     # capture of the gate run in progress
+MAPLE_Q_GATE_FAIL=""    # copy of the LAST red gate run's output
+MAPLE_Q_GATE_RC=0       # exit code of that red run
+MAPLE_Q_GATE_SHA=""     # tip it ran on
+
+# maple_q_scrub: stdin -> stdout. Strips colour codes and CRs, and replaces the owner's local paths (repo root,
+# git dir, home) with <repo> / <git-dir> / <home> so the log carries nothing beyond the repo.
+maple_q_scrub() {
+  local text p
+  text="$(cat)"
+  text="$(printf '%s' "$text" | sed -e $'s/\x1b\[[0-9;]*[A-Za-z]//g' -e $'s/\r//g' -e 's/\(Bearer\) [A-Za-z0-9._-]\{10,\}/\1 [redacted-token]/g' -e 's/\b\(sk\|pk\|rk\|ghp\|gho\|ghu\|ghs\|ghr\)-[A-Za-z0-9_-]\{10,\}/[redacted-token]/g')"
+  for p in "$MAPLE_COMMON_DIR" "$MAPLE_MAIN_ROOT" "${HOME:-}"; do
+    [ -n "$p" ] || continue
+    local label="<repo>"
+    [ "$p" = "$MAPLE_COMMON_DIR" ] && label="<git-dir>"
+    [ "$p" = "${HOME:-}" ] && [ "$p" != "$MAPLE_MAIN_ROOT" ] && label="<home>"
+    text="${text//"$p"/$label}"
+    if command -v cygpath >/dev/null 2>&1; then
+      text="${text//"$(cygpath -m "$p" 2>/dev/null || printf '%s' "$p")"/$label}"
+      text="${text//"$(cygpath -w "$p" 2>/dev/null || printf '%s' "$p")"/$label}"
+    fi
+  done
+  printf '%s\n' "$text"
+}
+
+# maple_q_write_log <entry> <culprit slug or ""> <members, space separated> <decision text>
+maple_q_write_log() {
+  local entry="$1" culprit="$2" members="$3" decision="$4" total tmp="$MAPLE_Q_DIR/results/$1.log.tmp" slug
+  slug="$(maple_q_get "$MAPLE_Q_DIR/entries/$entry" slug)"
+  total="$(wc -l <"$MAPLE_Q_GATE_FAIL" 2>/dev/null | tr -d ' ')"; total="${total:-0}"
+  {
+    printf 'land gate FAILED (tier %s) for %s -> %s/%s\n' "$MAPLE_Q_TIER" "$slug" "$MAPLE_REMOTE" "$MAPLE_TARGET"
+    printf 'failing command: %s\n' "$MAPLE_Q_GATE_CMD"
+    printf 'exit code: %s\n' "$MAPLE_Q_GATE_RC"
+    printf 'tip gated: %s\n' "${MAPLE_Q_GATE_SHA:0:10}"
+    printf 'batch members: %s\n' "$members"
+    printf 'culprit: %s\n' "${culprit:-unknown}"
+    printf 'decision: %s\n' "$decision"
+    if [ "$total" -gt "$MAPLE_Q_LOG_TAIL" ]; then
+      printf -- '--- last %s of %s gate output lines ---\n' "$MAPLE_Q_LOG_TAIL" "$total"
+    else
+      printf -- '--- gate output (%s lines) ---\n' "$total"
+    fi
+    tail -n "$MAPLE_Q_LOG_TAIL" "$MAPLE_Q_GATE_FAIL" 2>/dev/null | maple_q_scrub
+    printf -- '--- end of gate output ---\n'
+  } | maple_q_scrub >"$tmp"
+  mv -f "$tmp" "$MAPLE_Q_DIR/results/$entry.log"
 }
 
 # ── the owner lock ───────────────────────────────────────────────────────────
@@ -145,19 +198,29 @@ maple_q_integ_drop() {
       || maple_warn "KEPT integration worktree $MAPLE_Q_INTEG - removal refused (D069); the next land retries it or remove it by hand"
   fi
   MAPLE_Q_INTEG=""
+  [ -z "$MAPLE_Q_GATE_OUT" ] || rm -f "$MAPLE_Q_GATE_OUT" "$MAPLE_Q_GATE_OUT.fail" 2>/dev/null || true
 }
 
 # maple_q_gate <tip sha> -> exit status of the configured gate command on that tip (run inside the integration worktree)
+# The output is teed to MAPLE_Q_GATE_OUT (still shown live); a red run is kept in MAPLE_Q_GATE_FAIL with its exit code.
 maple_q_gate() {
+  local rc=0
   git -C "$MAPLE_Q_INTEG" checkout -q --detach "$1" || return 99
-  ( cd "$MAPLE_Q_INTEG" && eval "$MAPLE_Q_GATE_CMD" )
+  [ -n "$MAPLE_Q_GATE_OUT" ] || MAPLE_Q_GATE_OUT="$MAPLE_Q_DIR/.gate-out-$$"
+  : >"$MAPLE_Q_GATE_OUT"
+  { ( cd "$MAPLE_Q_INTEG" && eval "$MAPLE_Q_GATE_CMD" ) 2>&1; } | tee "$MAPLE_Q_GATE_OUT" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    MAPLE_Q_GATE_FAIL="$MAPLE_Q_GATE_OUT.fail"; MAPLE_Q_GATE_RC="$rc"; MAPLE_Q_GATE_SHA="$1"
+    cp -f "$MAPLE_Q_GATE_OUT" "$MAPLE_Q_GATE_FAIL"
+  fi
+  return "$rc"
 }
 
 # maple_q_batch <entry names...> -> processes one batch. Returns 0 when the batch ended with every entry
 # decided (landed or returned), 3 when the push lost a race (caller retries the remaining entries).
 maple_q_batch() {
   local -a entries=("$@") acc=() tips=()
-  local base tip name branch slug files i n lo hi mid land_env culprit rc rb_ok rb_out
+  local base tip name branch slug files i n lo hi mid land_env culprit rc rb_ok rb_out trail members probes
 
   maple_log "land queue: ${#entries[@]} branch(es) -> $MAPLE_REMOTE/$MAPLE_TARGET"
   git fetch "$MAPLE_REMOTE" "$MAPLE_TARGET" --quiet || { for name in "${entries[@]}"; do maple_q_result "$name" error "fetch of $MAPLE_REMOTE/$MAPLE_TARGET failed"; done; return 0; }
@@ -209,19 +272,23 @@ maple_q_batch() {
   if [ "$rc" -ne 0 ]; then
     maple_warn "gate FAILED on the combined tip"
     if [ "$n" -eq 1 ]; then
+      slug="$(maple_q_get "$MAPLE_Q_DIR/entries/${acc[0]}" slug)"
+      maple_q_write_log "${acc[0]}" "$slug" "$slug" "single-member batch: no bisect needed"
       maple_q_result "${acc[0]}" gate-failed "gate ($MAPLE_Q_TIER) failed on this branch rebased onto $MAPLE_REMOTE/$MAPLE_TARGET"
       _maple_q_unlock; maple_q_integ_drop; return 0
     fi
     # 4. bisect: smallest k such that the first k branches are red (0 = the bare target, green by assumption)
-    lo=0; hi="$n"
+    lo=0; hi="$n"; trail="full batch ($n): red"; probes=0
     while [ $((hi - lo)) -gt 1 ]; do
-      mid=$(((lo + hi) / 2))
+      mid=$(((lo + hi) / 2)); probes=$((probes + 1))
       maple_log "bisect: gating the first $mid of $n branch(es) (tip ${tips[$((mid - 1))]:0:10})"
-      if maple_q_gate "${tips[$((mid - 1))]}"; then lo="$mid"; else hi="$mid"; fi
+      if maple_q_gate "${tips[$((mid - 1))]}"; then lo="$mid"; trail="$trail; first $mid: green"; else hi="$mid"; trail="$trail; first $mid: red"; fi
     done
     culprit="${acc[$((hi - 1))]}"
     slug="$(maple_q_get "$MAPLE_Q_DIR/entries/$culprit" slug)"
     maple_warn "bisect: '$slug' breaks the gate - returned to its owner; re-batching the rest"
+    members=""; for name in "${acc[@]}"; do members="$members $(maple_q_get "$MAPLE_Q_DIR/entries/$name" slug)"; done
+    maple_q_write_log "$culprit" "$slug" "${members# }" "bisected over $n branches in $probes probe(s) after the red full batch (stops at the first red prefix; at most ceil(log2 n) runs): $trail. The other members pass without it and are re-batched."
     maple_q_result "$culprit" gate-failed "the gate went red when this branch joined the batch (bisected over $n branches); fix it and re-run maple-land"
     _maple_q_unlock; maple_q_integ_drop
     return 4   # re-batch the rest

@@ -105,6 +105,13 @@ Landings are **batched**, not serialised one gate at a time:
 4. On a **red gate** it **bisects**: gate the first half, narrow to the smallest red prefix, return that breaking
    branch, rebuild the batch without it and land the rest (a single-branch batch is simply returned). The tree-bound
    stamp keeps the re-gate of an unchanged prefix cheap.
+   **Failure log (v0.31.1).** The owner tees every gate run and, for the branch it returns, writes
+   `results/<entry>.log` (atomically, before the verdict): the failing command, exit code, tip gated, batch members,
+   the culprit, the bisect decision (probes and their results) and the last 80 gate-output lines (`MAPLE_LAND_LOG_TAIL`).
+   Colour codes are stripped, token-shaped strings masked and the owner's local paths replaced by `<repo>`,
+   `<git-dir>` and `<home>`. The waiting `maple-land` prints it to its own stdout before exiting non-zero, then the
+   log is removed with the verdict. The culprit is found by the existing bisect (at most ceil(log2 n) extra gate runs,
+   stops at the first red prefix); members that pass without it are re-batched, so only the returned branch gets a log.
 5. The owner keeps draining until the queue is empty, so branches arriving during a gate join the next batch.
 
 **A lock is never stolen from a live process.** It is stale only when its holder pid is dead (a lock directory with

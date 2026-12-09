@@ -5,6 +5,12 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.31.1] - 2026-12-09
+
+Plugin v0.31.1: the land queue now tells a failed lander why.
+
+- **Gate-failure log.** A red gate used to show only in the queue owner's terminal; queued members saw "failed" and `results/` stayed empty. The owner now captures gate output and writes `results/<entry>.log` (atomic, before the verdict) for the branch it returns: failing command, exit code, tip, batch members, culprit, bisect decision, last 80 output lines (`MAPLE_LAND_LOG_TAIL`), colour codes stripped, token-shaped strings masked, owner paths replaced by `<repo>` / `<git-dir>` / `<home>`. The waiting `maple-land` prints it to stdout before exiting non-zero; the log is deleted with the verdict. The culprit is still found by the existing bisect (members that pass are re-batched, so only the culprit gets a log). Doc: `docs/quality.md`, "The landing queue". Tests: `land-queue.integration.test.mjs`.
+
 ## [0.31.0] - 2026-12-09
 
 Plugin v0.31.0: live plugin updates, so a plugin update reaches already-running sessions without a restart.

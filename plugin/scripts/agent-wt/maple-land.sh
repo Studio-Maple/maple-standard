@@ -90,6 +90,10 @@ if $PUSH; then
   STATUS="$(maple_q_get "$RESULT_FILE" status)"
   MESSAGE="$(maple_q_get "$RESULT_FILE" message)"
   LANDED_SHA="$(maple_q_get "$RESULT_FILE" sha)"
+  if [ "$STATUS" = "gate-failed" ] && [ -f "$RESULT_FILE.log" ]; then
+    printf '\n%s\n' "---- land gate failure log (from the queue owner) ----"
+    cat "$RESULT_FILE.log"
+  fi
   maple_q_dequeue "$QENTRY"
   trap - EXIT INT TERM
   maple_q_release_owner
