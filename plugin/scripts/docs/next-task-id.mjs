@@ -207,7 +207,7 @@ export async function releaseLock(lockPath) {
 
 // ── Allocate-and-insert (the atomic core) ────────────────────────────────────
 
-export async function allocateAndInsert({ kind, section, title, body, paths, env = process.env, root = defaultRoot(), lockOpts } = {}) {
+export async function allocateAndInsert({ kind, section, title, body, paths, env = process.env, root = defaultRoot(), lockOpts, prepareTasks } = {}) {
   const file = kind === "decision" ? paths.decisions : kind === "session" ? paths.log : paths.tasks;
 
   // The mutex lives with the shared counter (git common dir) so it
@@ -227,7 +227,8 @@ export async function allocateAndInsert({ kind, section, title, body, paths, env
 
   await acquireLock(lock, lockOpts);
   try {
-    const text = existsSync(file) ? await fsReadFile(file, "utf8") : "";
+    let text = existsSync(file) ? await fsReadFile(file, "utf8") : "";
+    if (kind === "task" && prepareTasks) text = prepareTasks(text); // under the lock: a created section cannot race a parallel add
     const localMax = kind === "session" ? nextSessionNum(text) - 1 : kind === "decision" ? nextDecisionNum(text) - 1 : nextTaskNum(text) - 1;
     const num = await nextGlobalId(kind, root, { storeDir, localMax });
 

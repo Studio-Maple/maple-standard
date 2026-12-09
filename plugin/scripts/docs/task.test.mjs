@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -91,6 +91,14 @@ try {
   check("add with an Inbox: unchanged placement, one Inbox heading", a.res.status === 0 && (a.text.match(/^## Inbox$/gm) ?? []).length === 1 && /## Inbox\n\n- \[ \] \*\*#T\d+ — New one/.test(a.text), a.res.stderr.trim());
   a = addTo("emptyfile", "");
   check("add to an empty file: Inbox at the very top, task under it", a.res.status === 0 && /^## Inbox\n\n- \[ \] \*\*#T\d+ — New one\./.test(a.text), a.res.stderr.trim() + JSON.stringify(a.text));
+  { // two parallel first adds on a ledger with no Inbox: both tasks survive, one heading
+    const p = join(base, "race", "r"); mkdirSync(p, { recursive: true }); spawnSync("git", ["init"], { cwd: p, encoding: "utf8" });
+    const f = join(base, "race", "ledger.md"); writeFileSync(join(p, "maple.config.json"), JSON.stringify({ docs: { tasks: f } })); writeFileSync(f, "# Tasks\n\n## Done\n", "utf8");
+    const go = (title) => new Promise((res) => { const c = spawn(process.execPath, [script, "--root", p, "add", title, "--planned", "2026-12-20", "--by", "pm-x"], { env: { ...process.env, ...env, MAPLE_ID_SHARED: "0" } }); let err = ""; c.stderr.on("data", (d) => (err += d)); c.on("close", (code) => res({ code, err })); });
+    const rs = await Promise.all([go("Race A"), go("Race B"), go("Race C")]);
+    const text = readFileSync(f, "utf8");
+    check("parallel first adds without an Inbox: all tasks kept, one Inbox heading", rs.every((x) => x.code === 0) && /Race A/.test(text) && /Race B/.test(text) && /Race C/.test(text) && (text.match(/^## Inbox$/gm) ?? []).length === 1, JSON.stringify(rs.map((x) => x.err)) + text);
+  }
   a = addTo("notitle", "## Done\n\n- [x] **#T3 — Old.** body\n");
   check("add to a file with no title: Inbox at the very top", a.res.status === 0 && /^## Inbox\n\n- \[ \] \*\*#T\d+ — New one[\s\S]*## Done/.test(a.text), a.res.stderr.trim());
 } finally { rmSync(base, { recursive: true, force: true }); }

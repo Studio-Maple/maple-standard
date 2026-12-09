@@ -163,8 +163,7 @@ export async function run(argv, env = process.env) {
     // Refuse BEFORE allocating, so a refused add does not burn an ID.
     const bad = problemsOf({ checked: false, fields: Object.fromEntries(fields) }, env.MAPLE_TODAY || undefined).errors;
     if (bad.length) fail(`refused (ledger flow rule D096, owner-session rule D098): a new task needs a planned date and an owner session (and a trigger if it waits).\n  - ${bad.join("\n  - ")}\n  e.g. add "Title" --planned 2026-12-10 --by "pm-myapp"   (or planned=2026-12-10 by=pm-myapp)`);
-    if (section === "Inbox") { const before = readFileSync(file, "utf8"); const after = ensureInbox(before); if (after !== before) write(file, after); }
-    const id = await allocateAndInsert({ kind: "task", section, title, body, paths: { tasks: file }, env, root });
+    const id = await allocateAndInsert({ kind: "task", section, title, body, paths: { tasks: file }, env, root, prepareTasks: section === "Inbox" ? ensureInbox : undefined });
     if (fields.length) write(file, setTaskFields(readFileSync(file, "utf8"), id, fields));
     return `Added ${id}: ${title}`;
   }
