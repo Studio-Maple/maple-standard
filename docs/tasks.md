@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T23 — Ticket CLI reports a slow machine as desk down.** Under load the maple-secret + PowerShell credential read takes 10s+, the 5.5s spawn cap fires and callDesk says down. Fix: generous cap for the model-invoked CLI, a distinct slow kind reported honestly, CLI success/failure refreshes the cached desk state, and a slow SessionStart health check no longer disarms block mode for the whole session. by: plugin CEO.
+
+- [ ] **#T22 — check-ledger: warn on owner waits without why + ask.** Owner-queue quality (D100). check-ledger warns when a task has waits: owner but no why: and no ask: block with options, recommended first (or steps for an action item). Also warn on owner waits on archived/done tasks. Warn tier first, then error once PMs have rewritten their queues. by: plugin CEO.
+
 - [ ] **#T21 — Tickets in block mode across apps (D099).** All work runs through the board: switch session tickets from warn to block in every app's maple.config.json once the desks route every app (v0.32.0) and the desk-down path fails open with a clear message. Roll out one app at a time, starting with MapleWork.
   planned: 2026-12-14
   by: plugin CEO
