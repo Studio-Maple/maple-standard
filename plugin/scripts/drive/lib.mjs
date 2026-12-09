@@ -22,7 +22,7 @@ function kv(s) {
  * Parse docs/feature-map.md. One `## <feature>` heading per feature; bullets under it:
  *   route / auth / check: scalar      steps / expect: nested `kind: arg` bullets
  * Prose and unknown scalar keys are ignored. Errors collect in `errors` (never thrown).
- * @returns {{features: Record<string, {route:string, auth:string, check:string[], steps:{action:string,arg:string}[], expect:{kind:string,arg:string}[]}>, errors:string[]}}
+ * @returns {{features: Record<string, {route:string, auth:string, check:string[], mask:string[], steps:{action:string,arg:string}[], expect:{kind:string,arg:string}[]}>, errors:string[]}}
  */
 export function parseFeatureMap(text) {
   const features = {};
@@ -33,7 +33,7 @@ export function parseFeatureMap(text) {
     const h = /^##\s+(.+?)\s*$/.exec(raw);
     if (h) {
       const name = h[1].trim();
-      cur = features[name] = { route: "", auth: "", check: [], steps: [], expect: [] };
+      cur = features[name] = { route: "", auth: "", check: [], steps: [], expect: [], mask: [] };
       list = null;
       continue;
     }
@@ -47,10 +47,12 @@ export function parseFeatureMap(text) {
       if (key === "route") cur.route = val;
       else if (key === "auth") cur.auth = val;
       else if (key === "check") cur.check.push(val);
-      else if (key === "steps" || key === "expect") list = key;
+      else if (key === "steps" || key === "expect" || key === "mask") list = key;
       continue;
     }
-    if (list === "steps") {
+    if (list === "mask") {
+      cur.mask.push(m[2].trim());
+    } else if (list === "steps") {
       if (STEP_ACTIONS.has(key)) cur.steps.push({ action: key, arg: val });
       else errors.push(`unknown step "${key}"`);
     } else if (list === "expect") {
@@ -119,4 +121,32 @@ export function loadPlaywright(root) {
     }
   }
   return null;
+}
+
+const SCRUBBERS = [
+  [/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(\.[A-Za-z0-9_-]*)?/g, "[token]"],
+  [/\b(?:sk|pk|rk|ghp|gho|xox[bap]|AKIA)[-_A-Za-z0-9]{12,}/g, "[token]"],
+  [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]"],
+  [/\b[A-Za-z0-9_-]{32,}\b/g, "[token]"],
+  [/(?<![\w.])\+?\d[\d\s().-]{7,}\d(?![\w])/g, "[phone]"],
+];
+
+/** Scrub emails, phone numbers, token-like strings and the literal secret values from text. */
+export function scrub(text, secrets = []) {
+  let out = String(text ?? "");
+  for (const v of [...secrets].filter((x) => x && String(x).length >= 3).sort((a, b) => b.length - a.length)) {
+    out = out.split(String(v)).join("[masked]");
+  }
+  for (const [re, to] of SCRUBBERS) out = out.replace(re, to);
+  return out;
+}
+
+/** Path-safe ref: "#T20" -> "T20", release ids kept. */
+export function safeRef(ref) {
+  return String(ref || "adhoc").replace(/^#/, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "adhoc";
+}
+
+/** Filesystem-safe ISO timestamp: 2026-12-09T10-11-12-345Z. */
+export function fsStamp(iso) {
+  return iso.replace(/[:.]/g, "-");
 }

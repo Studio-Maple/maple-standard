@@ -6,7 +6,7 @@ touched, never written up front. `drive <feature>` reads this file (docs/feature
 Keys (all bullets): `route:` page to open; `auth:` optional Playwright storage-state file of a TEST
 account (gitignored); `steps:` nested `goto|click|fill|press|hover|wait: arg` (`fill: selector => value`,
 `${ENV_NAME}` expands from the environment, test accounts only); `expect:` nested `visible|text|url: arg`
-(these decide pass/fail); `check:` prose for the human reviewer, passed through in the result.
+(these decide pass/fail); `mask:` nested selectors hidden in the screenshot and snapshot (inputs are masked already); `check:` one line saying what this verifies, used as the board summary.
 
 ## example-login
 - route: /login
@@ -17,4 +17,6 @@ account (gitignored); `steps:` nested `goto|click|fill|press|hover|wait: arg` (`
 - expect:
   - url: /dashboard
   - visible: h1
+- mask:
+  - .account-name
 - check: dashboard heading shows the test account's name

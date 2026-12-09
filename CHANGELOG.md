@@ -9,7 +9,7 @@ All notable changes to this project. Format loosely follows
 
 Plugin v0.34.0: reusable per-app driver (D099, #T20).
 
-- **`scripts/drive/drive.mjs`.** `drive <feature>` opens the running app (never starts a server; `--url`, `drive.url`, or localhost:3000; `--cdp` for Electron), runs the feature's steps from `docs/feature-map.md`, saves `proof.png` and an ARIA `snapshot.yml` under `.maple/drive/<feature>/`, prints one JSON result and exits 1 on fail. Playwright comes from the app's own project; auth is test-account storage state or `${ENV}` only.
+- **`scripts/drive/drive.mjs`.** `drive <feature> --ref <#T..>` opens the running app (never starts a server; `--url`, `drive.url`, or localhost:3000; `--cdp` for Electron), runs the feature's steps from `docs/feature-map.md` and writes the board proof `proof.json` (app, ref, sha, env, url, capturedAt, driver, verdict, summary, steps, artifacts with sha256) plus `proof.png`, ARIA `snapshot.yml` and `steps.log` to `.maple/proof/<app>/<ref>/<capturedAt>/` (auto-gitignored). Stdout prints the same JSON, exit 1 on fail. Fill values never reach any output; screenshots mask password/email/tel inputs, filled fields and the entry's `mask:` selectors; snapshots scrub emails, phones and tokens. Playwright comes from the app's own project; auth is test-account storage state or `${ENV}` only.
 - **Feature map.** Format and `plugin/templates/feature-map.md`; a missing feature fails with the instruction to add its entry, so the map grows along the way. Skill `drive`. Doc: `docs/drive.md`. Tests: `pnpm test:plugin-drive` (unit, in fast), `drive.integration.test.mjs` (real Chromium, heavy).
 
 ## [0.33.0] - 2026-12-09

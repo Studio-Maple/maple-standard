@@ -1,21 +1,38 @@
 #!/usr/bin/env node
 /**
  * drive.mjs - reusable per-app driver (D099, #T20).
- *   drive <feature> [--root <dir>] [--url <base>] [--cdp <endpoint>] [--snapshot]
- *                   [--screenshot <path>] [--out <dir>] [--headed] [--list]
- * Opens the RUNNING app (never starts a server), runs the feature's steps from docs/feature-map.md,
- * saves proof.png + snapshot.yml, prints one JSON result, exits 1 on fail. Doc: docs/drive.md.
+ *   drive <feature> [--root <dir>] [--url <base>] [--cdp <endpoint>] [--ref <#T..|release>] [--env dev|prod]
+ *                   [--app <name>] [--snapshot] [--screenshot <copy-path>] [--headed] [--list]
+ * Opens the RUNNING app (never starts a server), runs the feature's steps from docs/feature-map.md and
+ * writes the board proof to .maple/proof/<app>/<ref>/<capturedAt>/ (proof.json, proof.png, snapshot.yml,
+ * steps.log). Prints proof.json on stdout, exits 1 on fail. No secrets: fill values never reach any output.
+ * Doc: docs/drive.md.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  expandEnv, loadPlaywright, readDriveConfig, readFeatureMap, resolveBaseUrl, resolveTarget, slug, MAP_PATH,
+  expandEnv, fsStamp, loadPlaywright, MAP_PATH, readDriveConfig, readFeatureMap, resolveBaseUrl, resolveTarget,
+  safeRef, scrub,
 } from "./lib.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const MASK_INPUTS = 'input[type="password"], input[type="email"], input[type="tel"]';
+const PROOF_IGNORE = ".maple/proof/";
+
+function driverId() {
+  try {
+    return `drive@${JSON.parse(readFileSync(join(HERE, "..", "..", ".claude-plugin", "plugin.json"), "utf8")).version}`;
+  } catch {
+    return "drive@unknown";
+  }
+}
 
 function parseArgs(argv) {
   const o = { _: [], flags: {} };
-  const withValue = new Set(["root", "url", "cdp", "screenshot", "out"]);
+  const withValue = new Set(["root", "url", "cdp", "screenshot", "ref", "env", "app"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith("--")) {
@@ -26,10 +43,27 @@ function parseArgs(argv) {
   return o;
 }
 
-function fail(result, msg, code = 1) {
-  result.ok = false;
-  result.error = msg;
-  return { result, code };
+function gitSha(root) {
+  const r = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : "unknown";
+}
+
+/** Keep .maple/proof/ out of git: append to the root .gitignore unless already covered. */
+function ensureIgnored(root) {
+  const gi = join(root, ".gitignore");
+  const cur = existsSync(gi) ? readFileSync(gi, "utf8") : "";
+  if (cur.split(/\r?\n/).some((l) => /^\/?\.maple\/?(proof\/?)?$/.test(l.trim()))) return;
+  appendFileSync(gi, `${cur && !cur.endsWith("\n") ? "\n" : ""}${PROOF_IGNORE}\n`);
+}
+
+function artifact(root, kind, file) {
+  const buf = readFileSync(file);
+  return {
+    kind,
+    path: relative(root, file).split("\\").join("/"),
+    sha256: createHash("sha256").update(buf).digest("hex"),
+    bytes: statSync(file).size,
+  };
 }
 
 /** @returns {Promise<{result:object, code:number}>} */
@@ -40,33 +74,49 @@ export async function drive(argv, { env = process.env, cwd = process.cwd() } = {
   const map = readFeatureMap(root);
   const config = readDriveConfig(root);
   const names = Object.keys(map.features);
-  const result = { feature: feature ?? null, url: null, ok: false, steps: [], checks: [], proof: {}, title: null, durationMs: 0 };
+  let project = "";
+  try {
+    project = JSON.parse(readFileSync(join(root, "maple.config.json"), "utf8")).project?.slug ?? "";
+  } catch { /* no config */ }
+  const app = flags.app || config.app || project || "app";
+  const result = {
+    app, ref: flags.ref || "adhoc", feature: feature ?? null, sha: "unknown", env: flags.env || config.env || "dev",
+    url: null, capturedAt: new Date().toISOString(), driver: driverId(), verdict: "fail", summary: "", steps: [],
+    artifacts: [], title: null, durationMs: 0,
+  };
+  const bad = (msg, code = 1) => {
+    result.error = msg;
+    result.summary = msg;
+    return { result, code };
+  };
 
-  if (flags.list) return { result: { ...result, ok: true, features: names }, code: 0 };
-  if (!feature) return fail(result, `usage: drive <feature> (known: ${names.join(", ") || "none"})`, 2);
-  if (!map.exists) return fail(result, `no ${MAP_PATH} in ${root}: create it (template: plugin/templates/feature-map.md) with a "## ${feature}" entry`);
+  if (flags.list) return { result: { ...result, verdict: "pass", summary: names.join(", "), features: names }, code: 0 };
+  if (!feature) return bad(`usage: drive <feature> (known: ${names.join(", ") || "none"})`, 2);
+  if (!map.exists) return bad(`no ${MAP_PATH} in ${root}: create it (template: plugin/templates/feature-map.md) with a "## ${feature}" entry`);
   const f = map.features[feature];
   if (!f) {
-    return fail(result, `feature "${feature}" is not in ${MAP_PATH}: add a "## ${feature}" entry (route, steps, expect). Known: ${names.join(", ") || "none"}`);
+    return bad(`feature "${feature}" is not in ${MAP_PATH}: add a "## ${feature}" entry (route, steps, expect). Known: ${names.join(", ") || "none"}`);
   }
 
   const base = resolveBaseUrl({ url: flags.url, config });
   const entry = f.route ? resolveTarget(base, f.route) : base;
-  result.url = entry;
+  result.url = scrub(entry);
+  result.sha = gitSha(root);
   const pw = loadPlaywright(root);
-  if (!pw) return fail(result, `playwright is not installed in ${root}: add it as a devDependency (pnpm add -D playwright; npx playwright install chromium)`);
+  if (!pw) return bad(`playwright is not installed in ${root}: add it as a devDependency (pnpm add -D playwright; npx playwright install chromium)`);
 
-  const out = flags.out ? resolve(root, flags.out) : join(root, ".maple", "drive", slug(feature));
-  const shot = flags.screenshot ? resolve(root, flags.screenshot) : join(out, "proof.png");
-  const snapPath = join(out, "snapshot.yml");
+  const dir = join(root, ".maple", "proof", safeRef(app), safeRef(result.ref), fsStamp(result.capturedAt));
   const t0 = Date.now();
+  const secrets = []; // every filled value: scrubbed from all output
+  const maskSel = [...f.mask];
+  const logLines = [];
   let browser;
   try {
     if (!flags.cdp) {
       try {
         await fetch(base, { signal: AbortSignal.timeout(5000) });
       } catch {
-        return fail(result, `app not reachable at ${base}: start the existing dev server (drive never starts one) or pass --url`);
+        return bad(`app not reachable at ${base}: start the existing dev server (drive never starts one) or pass --url`);
       }
     }
     let page;
@@ -83,32 +133,40 @@ export async function drive(argv, { env = process.env, cwd = process.cwd() } = {
     }
     page.setDefaultTimeout(config.timeoutMs ?? 10000);
 
-    const run = async (label, fn) => {
+    const record = (label, ok, note) => {
+      const step = { label: scrub(label, secrets), ok, ...(note ? { note: scrub(note, secrets) } : {}) };
+      result.steps.push(step);
+      logLines.push(`${ok ? "ok  " : "FAIL"} ${step.label}${step.note ? ` - ${step.note}` : ""}`);
+      return ok;
+    };
+    const attempt = async (label, fn, note) => {
       try {
         await fn();
-        result.steps.push({ step: label, ok: true });
-        return true;
+        return record(label, true, note);
       } catch (e) {
-        result.steps.push({ step: label, ok: false, error: String(e.message).split("\n")[0] });
-        return false;
+        return record(label, false, String(e.message).split("\n")[0]);
       }
     };
-    let ok = await run(`goto ${entry}`, async () => {
-      await page.goto(entry, { waitUntil: "load" });
-    });
+
+    let ok = await attempt(`open ${scrub(entry)}`, () => page.goto(entry, { waitUntil: "load" }));
     for (const s of f.steps) {
       if (!ok) break;
-      const label = `${s.action}: ${s.arg}`;
-      ok = await run(label, async () => {
+      if (s.action === "fill") {
+        const [sel, ...rest] = s.arg.split("=>");
+        const { value, missing } = expandEnv(rest.join("=>").trim(), env);
+        maskSel.push(sel.trim());
+        if (missing.length) {
+          ok = record(`fill: ${sel.trim()}`, false, `env var not set: ${missing.join(", ")} (use test-account values)`);
+          continue;
+        }
+        secrets.push(value);
+        ok = await attempt(`fill: ${sel.trim()}`, () => page.locator(sel.trim()).first().fill(value), "value hidden");
+        continue;
+      }
+      ok = await attempt(`${s.action}: ${s.arg}`, async () => {
         if (s.action === "goto") return void (await page.goto(resolveTarget(base, s.arg)));
         if (s.action === "wait") {
           return /^\d+$/.test(s.arg) ? await page.waitForTimeout(Number(s.arg)) : await page.locator(s.arg).first().waitFor();
-        }
-        if (s.action === "fill") {
-          const [sel, ...rest] = s.arg.split("=>");
-          const { value, missing } = expandEnv(rest.join("=>").trim(), env);
-          if (missing.length) throw new Error(`env var not set: ${missing.join(", ")} (use test-account values)`);
-          return await page.locator(sel.trim()).first().fill(value);
         }
         if (s.action === "press") return await page.keyboard.press(s.arg);
         if (s.action === "hover") return await page.locator(s.arg).first().hover();
@@ -117,44 +175,61 @@ export async function drive(argv, { env = process.env, cwd = process.cwd() } = {
     }
     if (ok) {
       for (const e of f.expect) {
-        const label = `${e.kind}: ${e.arg}`;
-        const pass = await (async () => {
-          try {
-            if (e.kind === "visible") await page.locator(e.arg).first().waitFor({ state: "visible" });
-            else if (e.kind === "text") await page.getByText(e.arg).first().waitFor({ state: "visible" });
-            else if (!page.url().includes(e.arg)) throw new Error(`url is ${page.url()}`);
-            result.checks.push({ check: label, ok: true });
-            return true;
-          } catch (err) {
-            result.checks.push({ check: label, ok: false, error: String(err.message).split("\n")[0] });
-            return false;
-          }
-        })();
+        const pass = await attempt(`expect ${e.kind}: ${e.arg}`, async () => {
+          if (e.kind === "visible") await page.locator(e.arg).first().waitFor({ state: "visible" });
+          else if (e.kind === "text") await page.getByText(e.arg).first().waitFor({ state: "visible" });
+          else if (!page.url().includes(e.arg)) throw new Error("url does not contain the expected part");
+        });
         ok = ok && pass;
       }
     }
-    if (f.check.length) result.review = f.check;
 
-    result.url = page.url();
-    result.title = await page.title();
-    mkdirSync(dirname(shot), { recursive: true });
-    mkdirSync(out, { recursive: true });
-    await page.screenshot({ path: shot, fullPage: true });
-    result.proof.screenshot = shot;
-    const snap = await page.locator("body").ariaSnapshot();
-    writeFileSync(snapPath, snap + "\n");
-    result.proof.snapshot = snapPath;
+    result.url = scrub(page.url(), secrets);
+    result.title = scrub(await page.title(), secrets);
+    mkdirSync(dir, { recursive: true });
+    // Mask: password/email/tel inputs, every filled field, and the feature's mask: list.
+    const mask = [page.locator(MASK_INPUTS), ...maskSel.map((s) => page.locator(s))];
+    await page.screenshot({ path: join(dir, "proof.png"), fullPage: true, mask });
+    // Snapshot: also blank the text/value of masked elements, then scrub emails, phones and tokens.
+    const hidden = [...secrets];
+    for (const s of maskSel) {
+      try {
+        hidden.push(...(await page.locator(s).evaluateAll((els) => els.map((x) => x.value || x.innerText || ""))));
+      } catch { /* selector not on page */ }
+    }
+    const snap = scrub(await page.locator("body").ariaSnapshot(), hidden);
+    writeFileSync(join(dir, "snapshot.yml"), snap + "\n");
     if (flags.snapshot) result.snapshot = snap;
-    result.ok = ok;
-    if (!ok) result.error = "a step or expectation failed (see steps/checks)";
+    if (flags.screenshot) {
+      mkdirSync(dirname(resolve(root, flags.screenshot)), { recursive: true });
+      copyFileSync(join(dir, "proof.png"), resolve(root, flags.screenshot));
+    }
+    writeFileSync(join(dir, "steps.log"), scrub(logLines.join("\n"), secrets) + "\n");
+    result.artifacts = [
+      artifact(root, "png", join(dir, "proof.png")),
+      artifact(root, "snapshot", join(dir, "snapshot.yml")),
+      artifact(root, "log", join(dir, "steps.log")),
+    ];
+    result.verdict = ok ? "pass" : "fail";
+    const failed = result.steps.find((s) => !s.ok);
+    const what = f.check.length ? f.check.join("; ") : `${feature} opened and ${f.expect.length} expectation(s) checked`;
+    result.summary = scrub(
+      ok ? `${feature} PASS on ${result.env} @ ${result.sha.slice(0, 7)}: ${what}` : `${feature} FAIL: step "${failed?.label}" - ${failed?.note ?? ""}`,
+      secrets,
+    );
+    ensureIgnored(root);
+    result.proof = relative(root, join(dir, "proof.json")).split("\\").join("/");
+    result.durationMs = Date.now() - t0;
+    writeFileSync(join(dir, "proof.json"), JSON.stringify(result, null, 2) + "\n");
   } catch (e) {
-    result.ok = false;
-    result.error = String(e.message).split("\n")[0];
+    result.verdict = "fail";
+    result.error = scrub(String(e.message).split("\n")[0], secrets);
+    result.summary = result.error;
   } finally {
     await browser?.close().catch(() => {});
     result.durationMs = Date.now() - t0;
   }
-  return { result, code: result.ok ? 0 : 1 };
+  return { result, code: result.verdict === "pass" ? 0 : 1 };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -14,21 +14,26 @@ D099 priority 2 (#T20): one shared driver replaces ad-hoc browser automation. Ag
 
 ## CLI
 
-`node plugin/scripts/drive/drive.mjs <feature> [--root <dir>] [--url <base>] [--cdp <endpoint>] [--snapshot] [--screenshot <path>] [--out <dir>] [--headed] [--list]`
+`node plugin/scripts/drive/drive.mjs <feature> [--root <dir>] [--url <base>] [--cdp <endpoint>] [--ref <#T..|release>] [--env dev|prod] [--app <name>] [--snapshot] [--screenshot <copy-path>] [--headed] [--list]`
 
 - **Never starts a server.** It checks the app answers first and fails with "not reachable" otherwise.
 - Base URL: `--url`, else `maple.config.json` `drive.url`, else `http://localhost:3000`.
 - Playwright is loaded from the app's own project (`playwright`, `playwright-core` or `@playwright/test`); missing gives an install message. `--cdp` attaches to Electron or an open Chromium instead of launching one.
-- Config (`drive` block, all optional): `url`, `storageState` (default login state file), `timeoutMs` (default 10000).
+- `--ref` is the task (`#T20`) or release id the proof belongs to (default `adhoc`); `--env` and `--app` default from `drive.env` / `drive.app` in `maple.config.json` (else `dev` and `project.slug`).
+- Config (`drive` block, all optional): `url`, `app`, `env`, `storageState` (default login state file), `timeoutMs` (default 10000).
 - Auth: test accounts only. An entry's `auth:` (or `drive.storageState`) is a Playwright storage-state file, kept gitignored and produced by the app's e2e setup from its seed. `${ENV_NAME}` in a `fill` value expands from the environment; an unset variable fails the step. No `.env*` reading.
 
-## Result (stdout JSON; exit 0 pass, 1 fail, 2 usage)
+## Proof (board contract)
 
-`{ feature, url, ok, steps:[{step, ok, error?}], checks:[{check, ok, error?}], proof:{screenshot, snapshot}, title, durationMs, review?, snapshot?, error? }`. Proof defaults to `<root>/.maple/drive/<feature>/proof.png` and `snapshot.yml` (ARIA snapshot); it is saved on failure too. `--snapshot` also inlines the snapshot, `review` carries the entry's `check:` lines for the human.
+Written to `.maple/proof/<app>/<ref>/<capturedAt>/` (`#` dropped from the ref, timestamp filesystem-safe; all paths in the JSON are repo-relative). `drive` appends `.maple/proof/` to the app's `.gitignore` when not already ignored. Files: `proof.json`, `proof.png`, `snapshot.yml` (ARIA), `steps.log`. Stdout prints the same JSON; exit 0 pass, 1 fail, 2 usage. Proof is saved on failure too.
+
+`proof.json`: `{ app, ref, feature, sha, env, url, capturedAt, driver: "drive@<version>", verdict: "pass"|"fail", summary, steps:[{label, ok, note?}], artifacts:[{kind: png|snapshot|log, path, sha256, bytes}], title, durationMs, proof, error? }`. `sha` is the git HEAD of `--root`; the board treats proof as stale once HEAD moves. `summary` is one line a board reader understands: the entry's `check:` prose on pass, the failing step on fail. `--snapshot` also inlines the snapshot on stdout.
+
+**Masking** (nothing secret or personal in the proof): filled values never appear in the JSON, snapshot or log (step label shows the selector only, note says "value hidden"); the screenshot masks `password`/`email`/`tel` inputs, every field a `fill` step touched and the entry's `mask:` selectors; the snapshot has the text/value of those elements blanked and emails, phone numbers and token-like strings scrubbed (also from URL, title, errors).
 
 ## Feature map (`docs/feature-map.md`)
 
-One `## <feature>` heading each; bullets `route:`, `auth:`, `check:`, and nested lists `steps:` (`goto|click|fill|press|hover|wait`; `fill: selector => value`; `wait: <ms>` or a selector) and `expect:` (`visible|text|url`; these decide pass/fail). Template: `plugin/templates/feature-map.md`. An unknown feature fails with the instruction to add its entry: that is how the map grows. `--list` prints known features.
+One `## <feature>` heading each; bullets `route:`, `auth:`, `check:`, and nested lists `mask:` (selectors to hide in proof), `steps:` (`goto|click|fill|press|hover|wait`; `fill: selector => value`; `wait: <ms>` or a selector) and `expect:` (`visible|text|url`; these decide pass/fail). Template: `plugin/templates/feature-map.md`. An unknown feature fails with the instruction to add its entry: that is how the map grows. `--list` prints known features.
 
 ## Tests
 

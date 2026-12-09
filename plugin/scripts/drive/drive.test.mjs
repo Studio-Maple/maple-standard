@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { drive } from "./drive.mjs";
-import { expandEnv, parseFeatureMap, resolveBaseUrl, resolveTarget, slug } from "./lib.mjs";
+import { expandEnv, fsStamp, parseFeatureMap, resolveBaseUrl, resolveTarget, safeRef, scrub } from "./lib.mjs";
 
 const MAP = `# Feature map
 intro prose is ignored
@@ -18,6 +18,8 @@ intro prose is ignored
 - expect:
   - url: /home
   - visible: h1
+- mask:
+  - .account-number
 - check: heading says Welcome
 
 ## broken
@@ -34,6 +36,7 @@ assert.deepEqual(features.login.steps, [
   { action: "click", arg: "text=Sign in" },
 ]);
 assert.deepEqual(features.login.expect, [{ kind: "url", arg: "/home" }, { kind: "visible", arg: "h1" }]);
+assert.deepEqual(features.login.mask, [".account-number"]);
 assert.deepEqual(features.login.check, ["heading says Welcome"]);
 assert.ok(errors.some((e) => e.includes('unknown step "bogus"')));
 assert.ok(errors.some((e) => e.includes('"broken" has no route')));
@@ -45,7 +48,12 @@ assert.equal(resolveTarget("http://h", "x"), "http://h/x");
 assert.equal(resolveTarget("http://h", "https://o/y"), "https://o/y");
 assert.deepEqual(expandEnv("a${X}b", { X: "1" }), { value: "a1b", missing: [] });
 assert.deepEqual(expandEnv("${NOPE}", {}), { value: "", missing: ["NOPE"] });
-assert.equal(slug("My Feature/1"), "my-feature-1");
+assert.equal(safeRef("#T20"), "T20");
+assert.equal(safeRef(undefined), "adhoc");
+assert.equal(safeRef("rel/0.33 x"), "rel-0.33-x");
+assert.equal(fsStamp("2026-12-09T10:11:12.345Z"), "2026-12-09T10-11-12-345Z");
+const dirty = scrub("a.b@example.com +972 50-123-4567 eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.sig hunter2 id 12345", ["hunter2"]);
+assert.equal(dirty, "[email] [phone] [token] [masked] id 12345");
 
 const root = mkdtempSync(join(tmpdir(), "drive-"));
 let r = await drive(["login", "--root", root]);
