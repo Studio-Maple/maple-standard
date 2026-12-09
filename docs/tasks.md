@@ -15,6 +15,9 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T17 — Strict arg parsing in check-ledger.mjs and task.mjs (--help is read as a file/command).** check-ledger.mjs treats --help as a file path; task.mjs has no usage output. Same class as the v0.28.1 installer fix. Read-only, so low risk.
+  planned: 2026-12-10
+
 - [ ] **#T16 — Plugin imagedebt: zero-finding row past due can't be re-baselined or removed.** 2026-11-25 (seen in a consuming project): re-baseline sets baselined after due -> image-debt-invalid; deleting the row -> image-debt-unlisted. Zero-finding rows carry no risk: allow the re-baseline or auto-close the row.
   priority: P2
 
