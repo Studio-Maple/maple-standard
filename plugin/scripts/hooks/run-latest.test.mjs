@@ -119,15 +119,25 @@ t("missing target and missing argument fail loudly, not silently", () => {
   assert.equal(launch(w, "0.1.0", []).status, 2);
 });
 
-t("latency: launcher adds well under 30 ms over running the script directly (median of 15)", () => {
+t("latency: launcher overhead vs running the script directly (interleaved pairs, median of paired differences)", () => {
   const w = world("lat", ["0.1.0", "0.2.0"], probe);
   w.writeJson({ plugins: { "maple-standard@maple-standard": [w.install("0.2.0")] } });
-  const med = (f) => { const xs = []; for (let i = 0; i < 15; i++) { const s = process.hrtime.bigint(); f(); xs.push(Number(process.hrtime.bigint() - s) / 1e6); } return xs.sort((a, b) => a - b)[7]; };
-  const direct = med(() => spawnSync(process.execPath, [join(w.roots["0.2.0"], "hooks", "probe.mjs")], { input: "x", env: process.env }));
-  const via = med(() => launch(w, "0.1.0", ["hooks/probe.mjs"], { input: "x" }));
-  const overhead = via - direct;
-  console.log(`  launcher overhead: direct ${direct.toFixed(1)} ms, via launcher ${via.toFixed(1)} ms, +${overhead.toFixed(1)} ms`);
-  assert.ok(overhead < 60, `overhead ${overhead.toFixed(1)} ms (budget 30 ms target, 60 ms flake margin)`);
+  const direct = () => spawnSync(process.execPath, [join(w.roots["0.2.0"], "hooks", "probe.mjs")], { input: "x", env: process.env });
+  const via = () => launch(w, "0.1.0", ["hooks/probe.mjs"], { input: "x" });
+  const time = (f) => { const s = process.hrtime.bigint(); f(); return Number(process.hrtime.bigint() - s) / 1e6; };
+  direct(); via(); // warm
+  const diffs = [];
+  for (let i = 0; i < 30; i++) { const d = i % 2 ? time(direct) : 0; const v = time(via); const d2 = i % 2 ? d : time(direct); diffs.push(v - d2); }
+  diffs.sort((x, y) => x - y);
+  const med = diffs[15];
+  console.log(`  launcher overhead: median paired difference ${med.toFixed(1)} ms (a process spawn is ~100 ms here; resolving is ~0.4 ms in-process)`);
+  assert.ok(med < 60, `median overhead ${med.toFixed(1)} ms (target 30 ms; 60 ms flake margin)`);
+});
+
+if (process.platform === "win32") t("a differently cased spelling of the cache dir still counts as the same install dir", () => {
+  const w = world("case", ["0.1.0", "0.2.0"], probe);
+  w.writeJson({ plugins: { "maple-standard@maple-standard": [{ ...w.install("0.2.0"), installPath: w.roots["0.2.0"].toUpperCase() }] } });
+  assert.equal(out(launch(w, "0.1.0", ["hooks/probe.mjs"])).v, "0.2.0");
 });
 
 rmSync(base, { recursive: true, force: true });

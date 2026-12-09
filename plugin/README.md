@@ -129,8 +129,8 @@ it runs that old copy's hook code until restart. Every hook in `hooks/hooks.json
 call in commands and skills) therefore goes through `hooks/run-latest.mjs <hooks|scripts>/<file>.mjs [args]`:
 
 - It reads `<CLAUDE_CONFIG_DIR or ~/.claude>/plugins/installed_plugins.json`, key `maple-standard@maple-standard`,
-  picks the highest-version `installPath` that exists, and runs the script from there **in-process** (about 0.4 ms of
-  overhead; stdin, stdout, stderr and the exit code are the script's own). `CLAUDE_PLUGIN_ROOT` is set to the chosen root for the script and its children.
+  picks the highest-version `installPath` that exists, and runs the script from there **in-process** (about 6 ms median overhead per hook process, 0.4 ms of it resolving;
+  stdin, stdout, stderr and the exit code are the script's own). `CLAUDE_PLUGIN_ROOT` is set to the chosen root for the script and its children.
 - It redirects only when the launcher itself sits in a sibling dir of that install (a versioned cache copy). A `--plugin-dir` or repo checkout is never redirected.
 - Fail safe: unreadable or corrupt json, missing path, or a script missing from the newest copy falls back to the launcher's own copy. If the newest copy fails to
   *load* (syntax error, broken import), one line goes to stderr and the own copy runs, so a guard never silently drops out. Deny verdicts (exit 2) pass through unchanged.

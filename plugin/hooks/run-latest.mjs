@@ -16,7 +16,7 @@
 // one line goes to stderr and the launcher's own copy of the script runs instead, so a guard never silently
 // drops out. A newest-copy failure after the hook started reading input is the hook's own behaviour,
 // unchanged from running it directly.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -30,7 +30,8 @@ function newer(a, b) {
   for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
   return false;
 }
-const norm = (p) => resolve(p).replace(/[\/]+$/, "").toLowerCase();
+// Compare real paths (8.3 short names, symlinks, case) so a differently spelled cache dir still counts as the same one.
+const norm = (p) => { let r = resolve(p); try { r = realpathSync.native(r); } catch { /* not on disk: compare as spelled */ } return r.replace(/[\\/]+$/, "").toLowerCase(); };
 
 /** Newest installed root for this plugin, or null (use own root). Never throws. */
 export function newestRoot(env = process.env, ownRoot = OWN_ROOT) {
