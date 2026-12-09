@@ -35,13 +35,13 @@ await t("spawnAsync matches spawnSync on stdin input, a missing binary and multi
 });
 
 await t("output past maxBuffer kills the child with ENOBUFS (as spawnSync does), never silently truncates", async () => {
-  const code = "process.stdout.write('x'.repeat(5000)); setTimeout(() => {}, 20000)";
+  const code = "process.stdout.write('x'.repeat(5000)); setTimeout(() => {}, 120000)";
   const t0 = Date.now();
   const a = await spawnAsync(process.execPath, ["-e", code], { maxBuffer: 1000 });
   const s = spawnSync(process.execPath, ["-e", "process.stdout.write('x'.repeat(5000))"], { encoding: "utf8", maxBuffer: 1000 });
   assert.equal(a.error.code, "ENOBUFS"); assert.equal(s.error.code, "ENOBUFS");
   assert.equal(a.status, null); assert.equal(a.stdout.length, 1000);
-  assert.ok(Date.now() - t0 < 10000, "the writer was killed, not waited for");
+  assert.ok(Date.now() - t0 < 60000, "the writer was killed, not waited for (it would have run 120 s)");
 });
 
 await t("a timeout kills the command and its child process tree, reports timedOut, and returns promptly", async () => {
@@ -53,7 +53,7 @@ await t("a timeout kills the command and its child process tree, reports timedOu
   const r = await runShellAsync(cmd, { timeoutSec: 2 });
   const took = Date.now() - t0;
   assert.equal(r.timedOut, true); assert.equal(r.status, null); assert.equal(r.spawnError, null);
-  assert.ok(took < 10000, `returned after ${took}ms`);
+  assert.ok(took < 45000, `returned after ${took}ms (the grandchild sleeps 60 s)`);
   assert.ok(existsSync(pidFile), "the grandchild started");
   if (process.platform === "win32") {
     const pid = readFileSync(pidFile, "utf8").trim();
@@ -76,9 +76,10 @@ const SLEEP = (id, s) => ({ id, command: `sleep ${s}` });
 
 await t("gate checks overlap: 3 x 2 s command checks at concurrency 3 take ~2 s, not >= 6 s", async () => {
   const { results, timing } = await runChecks([SLEEP("a", 2), SLEEP("b", 2), SLEEP("c", 2)], { concurrency: 3 }, ctx);
-  assert.ok(timing.wallMs < 4500, `wall ${timing.wallMs}ms; serial would be >= 6000ms`);
+  // Overlap is proven structurally (every pair of start/end windows intersects, wall < the sum of the checks' own times), not by a wall-time bound a loaded machine breaks.
+  assert.ok(timing.wallMs < timing.checkMsSum, `wall ${timing.wallMs}ms is not below the checks' summed own time ${timing.checkMsSum}ms`);
   assert.ok(overlap(results[0], results[1]) && overlap(results[1], results[2]) && overlap(results[0], results[2]), "start/end times overlap");
-  for (const r of results) { assert.deepEqual(r.findings, []); assert.ok(r.ms >= 1900 && r.ms < 4500, `${r.id} ms=${r.ms}`); }
+  for (const r of results) { assert.deepEqual(r.findings, []); assert.ok(r.ms >= 1900, `${r.id} ms=${r.ms}`); }
   assert.ok(timing.checkMsSum >= 5700);
 });
 
@@ -87,16 +88,25 @@ await t("concurrency 1 is serial, and a queued check's own ms excludes its wait 
   assert.ok(timing.wallMs >= 3000, `wall ${timing.wallMs}ms`);
   assert.ok(!overlap(results[0], results[1]) && !overlap(results[1], results[2]));
   assert.ok(results[2].queuedMs >= 1900, `queuedMs ${results[2].queuedMs}`);
-  assert.ok(results[2].ms < 2500, `own time ${results[2].ms}ms`);
+  // Own time excludes the wait, shown without a clock bound: ms is exactly endedAt - startedAt, the check began only after the previous one
+  // ended, and queuedMs (the wait) is the gap between the batch start and that own start, so the wait is not part of ms.
+  const c = results[2], batchStart = Date.parse(timing.startedAt);
+  assert.equal(c.ms, Date.parse(c.endedAt) - Date.parse(c.startedAt), "ms is the check's own start-to-end");
+  assert.ok(Date.parse(c.startedAt) >= Date.parse(results[1].endedAt), "it started only after the previous check ended");
+  assert.ok(Math.abs((Date.parse(c.startedAt) - batchStart) - c.queuedMs) <= 50, `queuedMs ${c.queuedMs} is the gap before its own start (${Date.parse(c.startedAt) - batchStart})`);
+  assert.ok(c.queuedMs >= results[0].ms + results[1].ms - 50, "the wait covers the two checks ahead of it, and is reported separately from ms");
 });
 
 await t("an async check next to a slow command reports its own time (the 29-min advisors artefact is gone)", async () => {
   PRESETS["test-async"] = { run: async () => { await sleep(100); return { findings: [] }; } };
   try {
     const { results } = await runChecks([SLEEP("slow", 3), { id: "quick", preset: "test-async" }], { concurrency: 2 }, ctx);
-    const quick = results[1];
-    assert.ok(quick.ms < 1500, `async check took ${quick.ms}ms while a 3 s command ran beside it`);
-    assert.ok(Date.parse(quick.endedAt) < Date.parse(results[0].endedAt), "it finished before the slow command");
+    const quick = results[1], slow = results[0];
+    assert.ok(Date.parse(quick.endedAt) < Date.parse(slow.endedAt), "it finished before the slow command");
+    // started beside (not after) the slow command and finished before it: its own time is therefore shorter than the slow one's, i.e. it did not inherit it.
+    assert.ok(Date.parse(quick.startedAt) >= Date.parse(slow.startedAt), "it started beside the slow command");
+    assert.ok(quick.ms < slow.ms, `async check took ${quick.ms}ms, not shorter than the slow command's ${slow.ms}ms`);
+    assert.equal(quick.ms, Date.parse(quick.endedAt) - Date.parse(quick.startedAt));
   } finally { delete PRESETS["test-async"]; }
 });
 
@@ -111,7 +121,7 @@ await t("a check timeout still kills and becomes a `timeout` finding without hol
   const { results } = await runChecks([{ id: "hang", command: "sleep 60", timeoutSec: 2 }, SLEEP("ok", 1)], { concurrency: 2 }, ctx);
   assert.deepEqual(results[0].findings.map((f) => f.id), ["timeout"]);
   assert.deepEqual(results[1].findings, []);
-  assert.ok(Date.now() - t0 < 10000);
+  assert.ok(Date.now() - t0 < 45000, "the hung check (60 s) was killed at its 2 s timeout");
 });
 
 await t("exit 127 / non-zero exit / spawn failure keep their findings", async () => {

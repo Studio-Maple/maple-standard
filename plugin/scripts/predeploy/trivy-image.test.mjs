@@ -15,14 +15,23 @@ mkdirSync(bin);
 const LOG = join(base, "events.log");
 const posix = (p) => p.replace(/\\/g, "/").replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
 
-// Fake docker: `pull <ref>` sleeps for the seconds in the ref's tag (fake/a:2 -> 2 s); a tag of `fail` fails the pull.
+// Fake docker: `pull <ref>` sleeps for the seconds in the ref's tag (fake/a:2 -> 2 s); a tag of `fail` fails the pull;
+// `b<N>_<s>` / `after<N>` are latches (see the script) so no assertion depends on real durations on a loaded machine.
 writeFileSync(join(bin, "docker"), `#!/bin/bash
 now() { date +%s%3N; }
+wait_for() { for _ in $(seq 1 1200); do [ "$(grep -c "^$1 " "$FAKE_LOG")" -ge "$2" ] && return; sleep 0.05; done; }
 case "$1" in
   image) [ "$2" = inspect ] && exit 1; exit 0 ;;
   pull) ref="\${@: -1}"; tag="\${ref##*:}"; echo "pull-start $ref $(now)" >> "$FAKE_LOG"
         [ "$tag" = fail ] && { echo "pull access denied" >&2; exit 1; }
-        sleep "$tag"; echo "pull-end $ref $(now)" >> "$FAKE_LOG"; exit 0 ;;
+        case "$tag" in
+          # b<N>_<s>: barrier. Wait (up to 60 s) until N pulls have started, then hold s seconds: width is proven by what ran together, not by racing sleeps.
+          b*_*) n="\${tag#b}"; n="\${n%%_*}"; hold="\${tag#*_}"; wait_for pull-start "$n"; sleep "$hold" ;;
+          # after<N>: wait until N trivy scans have finished (ordering by sequencing, not by a head start).
+          after*) wait_for scan-end "\${tag#after}" ;;
+          *) sleep "$tag" ;;
+        esac
+        echo "pull-end $ref $(now)" >> "$FAKE_LOG"; exit 0 ;;
   save) echo tarball > "$3"; exit 0 ;;
 esac
 exit 0
@@ -59,7 +68,7 @@ const IMGS = (tags) => tags.map((tag, i) => ({ name: "img" + "abcd"[i], ref: `fa
 
 await t("default: images are prepared 3 at a time (pulls overlap)", async () => {
   assert.equal(IMAGE_CONCURRENCY_DEFAULT, 3);
-  const r = await run(IMGS([2, 2, 2]));
+  const r = await run(IMGS(["b3_0", "b3_0", "b3_0"])); // each pull waits for all three to have started
   assert.deepEqual(r.findings.filter((f) => !f.imageFinding), [], JSON.stringify(r.findings));
   assert.ok(anyOverlap(spans(r.events, "pull")), "pulls overlap");
   // Width, not wall clock: a wall-time bound failed on a loaded machine (9.3 s for three 2 s pulls).
@@ -68,7 +77,7 @@ await t("default: images are prepared 3 at a time (pulls overlap)", async () => 
 });
 
 await t("trivy scans never overlap (single-writer cache), and findings keep the configured image order", async () => {
-  const r = await run(IMGS([2, 0.2, 0.2]));
+  const r = await run(IMGS(["after2", 0, 0])); // the first image's pull ends only after the other two have been scanned
   assert.equal(anyOverlap(spans(r.events, "scan")), false, "scans overlapped");
   const scanOrder = r.events.filter((e) => e.ev === "scan-start").map((e) => e.who);
   assert.equal(scanOrder[scanOrder.length - 1], "imga", "the slow first image was scanned last");
@@ -80,7 +89,7 @@ await t("trivy scans never overlap (single-writer cache), and findings keep the 
 await t("options.concurrency bounds the prepare width (1 = serial pulls)", async () => {
   const r = await run(IMGS([0.5, 0.5, 0.5]), { concurrency: 1 });
   assert.equal(anyOverlap(spans(r.events, "pull")), false);
-  const r2 = await run(IMGS([1, 1, 1, 1]), { concurrency: 2 });
+  const r2 = await run(IMGS(["b2_1", "b2_1", "b2_1", "b2_1"]), { concurrency: 2 }); // the first two wait for each other, so 2 are live for sure
   const p = spans(r2.events, "pull");
   const maxLive = Math.max(...p.map((a) => p.filter((b) => b.s <= a.s && a.s < b.e).length));
   assert.equal(maxLive, 2);

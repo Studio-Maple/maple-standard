@@ -5,6 +5,8 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+- **Gate tests no longer fail on a busy machine.** Tests only (no product change): `concurrency.test.mjs` proves a queued check's own time by its start/end/queue timestamps instead of `ms < 2500`, and overlap by wall < summed own time; `trivy-image.test.mjs` uses latch pulls (barrier / after-N-scans) instead of racing sleeps for width and scan order; the tickets owner-question process-chain test passes when each hop is delivered with the exact payload or honestly recorded `slow`/`down` (the 1.5 s production cap is unchanged, and still asserted in-process).
+
 ## [0.35.1] - 2026-12-09
 
 Plugin v0.35.1: session tickets no longer call a busy machine "desk down" (#T23).
