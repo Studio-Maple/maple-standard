@@ -2,9 +2,9 @@
 // Ledger flow rule (D096, #T944): validator, task.mjs refusals, the PreToolUse guard and the pre-commit hook.
 // Run: node plugin/scripts/docs/check-ledger.test.mjs
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkText, newViolations } from "./check-ledger.mjs";
 import { install } from "./install-ledger-hook.mjs";
@@ -140,6 +140,64 @@ try {
   const bad2 = ledger(L(1, { planned: "2026-12-10" }), L(5, {}));
   writeFileSync(ia, bad2); gi("add", "."); gi("config", "--unset", "core.hooksPath");
   check("installer --check detects a reset hooksPath", !install(intent, { check: true }).ok);
+  // --- installer CLI safety (#T944 follow-up): strict args, never clobber a foreign hook
+  const INSTALL = join(HERE, "install-ledger-hook.mjs");
+  const mkRepo = (name) => {
+    const d = join(base, name); mkdirSync(d, { recursive: true });
+    const g = (...a) => spawnSync("git", a, { cwd: d, encoding: "utf8" });
+    g("init", "-q"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
+    const gd = g("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.trim(); // git's own spelling (no 8.3 short names)
+    return { d, g, hooks: join(gd, "maple-hooks"), hook: join(gd, "maple-hooks", "pre-commit") };
+  };
+  const cli = (R, ...a) => node([INSTALL, ...a], { cwd: R.d });
+  const untouched = (R) => !existsSync(R.hooks) && R.g("config", "--get", "core.hooksPath").status !== 0;
+  let R = mkRepo("cli-help");
+  let o = cli(R, "--help");
+  check("--help prints usage, exits 0, writes nothing", o.status === 0 && /usage/i.test(o.stdout) && untouched(R), o.stderr);
+  o = cli(R, "-h");
+  check("-h is the same", o.status === 0 && untouched(R));
+  o = cli(R, "--bogus");
+  check("unknown flag exits 2 and writes nothing", o.status === 2 && /usage/i.test(o.stderr) && untouched(R), o.stderr);
+  o = cli(R, "--check", "--hlep");
+  check("unknown flag next to a valid one still exits 2 and writes nothing", o.status === 2 && untouched(R));
+  o = cli(R, "help");
+  check("a non-directory argument exits 2 and writes nothing", o.status === 2 && untouched(R), o.stderr);
+
+  R = mkRepo("cli-foreign");
+  mkdirSync(R.hooks, { recursive: true });
+  const flog = join(R.d, "foreign.log").replaceAll(sep, "/");
+  const foreignBody = `#!/bin/sh\necho ran >> "${flog}"\nexit 0\n`;
+  writeFileSync(R.hook, foreignBody); chmodSync(R.hook, 0o755);
+  R.g("config", "core.hooksPath", R.hooks.replaceAll(sep, "/"));
+  o = cli(R);
+  check("install over a foreign maple-hooks pre-commit succeeds", o.status === 0, o.stderr);
+  check("the foreign hook is preserved byte for byte as pre-commit.prev", existsSync(`${R.hook}.prev`) && readFileSync(`${R.hook}.prev`, "utf8") === foreignBody);
+  check("the stub carries the ledger marker and chains the preserved hook once", readFileSync(R.hook, "utf8").split("maple-ledger-hook:").length === 2 && (readFileSync(R.hook, "utf8").match(/^"\$chain" /gm) || []).length === 1);
+  writeFileSync(join(R.d, "a.txt"), "x"); R.g("add", "a.txt");
+  let cc = R.g("commit", "-m", "one");
+  check("the preserved hook still runs on commit", cc.status === 0 && existsSync(flog) && readFileSync(flog, "utf8").includes("ran"), cc.stderr);
+  const before = readFileSync(R.hook, "utf8");
+  o = cli(R);
+  check("re-running is idempotent (stub unchanged, no second chain, .prev unchanged)", o.status === 0 && readFileSync(R.hook, "utf8") === before && readFileSync(`${R.hook}.prev`, "utf8") === foreignBody && cli(R, "--check").status === 0, o.stderr);
+  writeFileSync(`${R.hook}.prev`, `#!/bin/sh\necho "foreign says no" >&2\nexit 1\n`);
+  writeFileSync(join(R.d, "b.txt"), "x"); R.g("add", "b.txt");
+  cc = R.g("commit", "-m", "two");
+  check("a failing preserved hook blocks the commit", cc.status !== 0 && /foreign says no/.test(cc.stderr), cc.stderr);
+  rmSync(`${R.hook}.prev`);
+  cc = R.g("commit", "-m", "three");
+  check("a missing chained hook fails closed", cc.status !== 0 && /chained hook .* missing/.test(cc.stderr), cc.stderr);
+
+  R = mkRepo("cli-hookspath");
+  const other = join(R.d, "otherhooks"); mkdirSync(other);
+  writeFileSync(join(other, "pre-commit"), foreignBody); chmodSync(join(other, "pre-commit"), 0o755);
+  R.g("config", "core.hooksPath", other.replaceAll(sep, "/"));
+  o = cli(R);
+  check("a core.hooksPath elsewhere is refused without --force and nothing is written", o.status === 1 && /--force/.test(o.stderr) && !existsSync(R.hooks), o.stderr);
+  o = cli(R, "--force");
+  const sf = existsSync(R.hook) ? readFileSync(R.hook, "utf8") : "";
+  check("--force chains the pre-commit of the old hooksPath in place and leaves it untouched", o.status === 0 && sf.includes(join(other, "pre-commit").replaceAll(sep, "/")) && readFileSync(join(other, "pre-commit"), "utf8") === foreignBody, o.stderr);
+  o = cli(R, "--force");
+  check("--force re-run is idempotent", o.status === 0 && readFileSync(R.hook, "utf8") === sf && cli(R, "--check").status === 0, o.stderr);
 } finally { rmSync(base, { recursive: true, force: true }); }
 if (failed) { console.error(`${failed} assertion(s) FAILED`); process.exit(1); }
 console.log("check-ledger: all assertions passed.");

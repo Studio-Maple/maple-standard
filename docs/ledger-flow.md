@@ -53,6 +53,12 @@ node plugin/scripts/docs/check-ledger.mjs docs/tasks.md [--warn] [--json]   # `#
    hook (absolute `core.hooksPath` in the git common dir, like `prepush/install-hooks.mjs`) with its own copy of the
    checker. Every staged `tasks.md` at any depth (one folder per app in MapleIntent) is compared with its HEAD version and
    the commit is refused when it adds a violation. `--check` verifies it; re-run to heal a reset `core.hooksPath`.
+   Flags are parsed strictly: `--help`/`-h` prints usage and writes nothing; an unknown flag or a non-directory argument exits 2
+   and writes nothing. The installer never overwrites a foreign hook: a `maple-hooks/pre-commit` without its marker line (for
+   example the fail-closed stub from `install-hooks.mjs`) is moved to `pre-commit.prev` and run first by the ledger stub (its
+   failure blocks the commit; if it goes missing the commit is refused). `--force` over a `core.hooksPath` elsewhere chains that
+   directory's `pre-commit` in place (its other hooks are not carried over). Re-running is idempotent and never chains twice.
+   Both installers write `maple-hooks/pre-commit`, so re-run this one after `install-hooks.mjs`.
 
 ## Not covered
 

@@ -11,10 +11,15 @@
  *
  *   node install-ledger-hook.mjs [repo ...]   install / repair (idempotent; default: the current repo)
  *   node install-ledger-hook.mjs --check [repo ...]   exit 1 unless installed and current
- *   --force   take over a core.hooksPath that points somewhere else
+ *   --force   take over a core.hooksPath that points somewhere else (its pre-commit, if any, is chained, not lost)
+ *   --help, -h   print usage, exit 0, write nothing. Unknown flags and non-directory arguments: usage, exit 2, write nothing.
+ *
+ * A pre-commit that is not this installer's (no marker line) is NEVER overwritten: it is moved to <common>/maple-hooks/pre-commit.prev
+ * (or, for a core.hooksPath elsewhere, referenced in place) and the stub runs it FIRST, failing the commit when it fails. The stub
+ * records the chained path in a marker comment, so re-running neither chains itself nor loses the chained hook.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,16 +27,26 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const CHECKER = join(HERE, "check-ledger.mjs");
 const git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 
-export function stub(common) {
+const MARK = "# maple-ledger-hook:";
+const CHAIN = "# maple-ledger-chain: ";
+
+export function stub(common, chain = "") {
   return `#!/bin/sh
-# pre-commit: ledger flow rule (D096), written by install-ledger-hook.mjs. Do not edit.
+${MARK} ledger flow rule (D096), written by install-ledger-hook.mjs. Do not edit.
 # Refuses a commit that adds a violation to any staged tasks.md. Fails CLOSED when the checker or node is missing.
-for v in $(git rev-parse --local-env-vars 2>/dev/null); do unset "$v"; done
+${chain ? `${CHAIN}${chain}
+` : ""}for v in $(git rev-parse --local-env-vars 2>/dev/null); do unset "$v"; done
 top="$(git rev-parse --show-toplevel 2>/dev/null)"
 [ -n "$top" ] || top="$(pwd)"
 prev="${common}/hooks/pre-commit"
 if [ -x "$prev" ] && ! grep -q "install-ledger-hook" "$prev" 2>/dev/null; then "$prev" "$@" || exit 1; fi
-checker="${common}/maple-hooks/check-ledger.mjs"
+${chain ? `chain="${chain}"
+if [ ! -f "$chain" ]; then
+  echo "maple-hooks: chained hook $chain is missing - refusing the commit. Re-run install-ledger-hook.mjs." >&2
+  exit 1
+fi
+"$chain" "$@" || exit 1
+` : ""}checker="${common}/maple-hooks/check-ledger.mjs"
 if [ ! -f "$checker" ]; then
   echo "maple-hooks: $checker is missing - refusing the commit. Re-run install-ledger-hook.mjs." >&2
   exit 1
@@ -40,29 +55,74 @@ node "$checker" --staged --repo "$top" || exit 1
 `;
 }
 
+const read = (f) => (existsSync(f) ? readFileSync(f, "utf8") : null);
+const isOwn = (txt) => txt !== null && txt.includes(MARK);
+const chainOf = (txt) => { const m = txt && txt.match(/^# maple-ledger-chain: (.+)$/m); return m ? m[1].trim() : ""; };
+
 export function install(repo, { check = false, force = false } = {}) {
-  const common = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").replace(/[\\]/g, "/");
+  const common = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").replace(/\\/g, "/");
   const dir = `${common}/maple-hooks`;
   const problems = [];
   let configured = "";
-  try { configured = git(repo, "config", "--get", "core.hooksPath").replace(/[\\]/g, "/"); } catch { /* unset */ }
-  if (configured && configured !== dir && !force) return { ok: false, problems: [`core.hooksPath is already "${configured}"; use --force to replace it`] };
+  try { configured = git(repo, "config", "--get", "core.hooksPath").replace(/\\/g, "/"); } catch { /* unset */ }
+  if (configured && configured !== dir && !force) return { ok: false, problems: [`core.hooksPath is already "${configured}"; use --force to replace it (its pre-commit, if any, is chained)`] };
   if (configured !== dir) problems.push(`core.hooksPath is "${configured || "(unset)"}", expected ${dir}`);
-  const hook = join(dir, "pre-commit"), copy = join(dir, "check-ledger.mjs");
-  if (!existsSync(hook) || readFileSync(hook, "utf8") !== stub(common)) problems.push(`${hook} is missing or out of date`);
+  const hook = join(dir, "pre-commit"), prevFile = join(dir, "pre-commit.prev"), copy = join(dir, "check-ledger.mjs");
+  const existing = read(hook);
+  let chain = "", moveForeign = false;
+  if (isOwn(existing)) chain = chainOf(existing);
+  else if (existing !== null) {
+    if (existsSync(prevFile)) return { ok: false, problems: [`${hook} is not the ledger stub and ${prevFile} already exists; refusing to overwrite either. Resolve by hand`] };
+    chain = prevFile.replace(/\\/g, "/"); moveForeign = true;
+    problems.push(`${hook} is a foreign pre-commit; it must be chained`);
+  }
+  if (configured && configured !== dir) {
+    const base = resolve(git(repo, "rev-parse", "--show-toplevel"), configured);
+    const other = join(base, "pre-commit"), otherTxt = read(other);
+    if (otherTxt !== null && !isOwn(otherTxt)) {
+      if (chain) return { ok: false, problems: [`both ${hook} and ${other} hold a foreign pre-commit; cannot chain two. Resolve by hand`] };
+      chain = other.replace(/\\/g, "/");
+    }
+  }
+  if (!moveForeign && (existing === null || existing !== stub(common, chain))) problems.push(`${hook} is missing or out of date`);
   if (!existsSync(copy) || readFileSync(copy, "utf8") !== readFileSync(CHECKER, "utf8")) problems.push(`${copy} is missing or out of date`);
   if (check || problems.length === 0) return { ok: problems.length === 0, problems };
   mkdirSync(dir, { recursive: true });
-  writeFileSync(hook, stub(common), "utf8");
+  if (moveForeign) { renameSync(hook, prevFile); chmodSync(prevFile, 0o755); }
+  writeFileSync(hook, stub(common, chain), "utf8");
   chmodSync(hook, 0o755);
   copyFileSync(CHECKER, copy);
   execFileSync("git", ["config", "core.hooksPath", dir], { cwd: repo });
-  return { ok: true, problems: [], installed: dir };
+  return { ok: true, problems: [], installed: dir, chained: chain || undefined };
+}
+
+const USAGE = `usage: node install-ledger-hook.mjs [--check] [--force] [repo ...]
+  (no repo: the current repo)  --check: verify only  --force: take over a core.hooksPath elsewhere (chains its pre-commit)
+  --help, -h: this text`;
+
+/** Pure parse: no filesystem writes. Returns { help } | { error } | { check, force, repos }. */
+export function parseArgs(argv) {
+  const out = { check: false, force: false, repos: [], help: false };
+  for (const a of argv) {
+    if (a === "--help" || a === "-h") out.help = true;
+    else if (a === "--check") out.check = true;
+    else if (a === "--force") out.force = true;
+    else if (a.startsWith("-")) return { error: `unknown option: ${a}` };
+    else {
+      const p = resolve(a);
+      if (!existsSync(p) || !statSync(p).isDirectory()) return { error: `not a directory: ${a}` };
+      out.repos.push(p);
+    }
+  }
+  return out;
 }
 
 function main(argv) {
-  const check = argv.includes("--check"), force = argv.includes("--force");
-  const repos = argv.filter((a) => !a.startsWith("--")).map((a) => resolve(a));
+  const parsed = parseArgs(argv);
+  if (parsed.error) { console.error(`${parsed.error}
+${USAGE}`); return 2; }
+  if (parsed.help) { console.log(USAGE); return 0; }
+  const { check, force, repos } = parsed;
   if (!repos.length) repos.push(process.cwd());
   let code = 0;
   for (const r of repos) {

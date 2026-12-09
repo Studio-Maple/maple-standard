@@ -5,6 +5,12 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.28.1] - 2026-12-09
+
+Plugin v0.28.1: `install-ledger-hook.mjs` no longer clobbers an existing pre-commit (D096, #T944).
+
+- **Fixed.** `--help`/`-h` was ignored and the installer overwrote `<git-common-dir>/maple-hooks/pre-commit`, the fail-closed stub that `install-hooks.mjs` writes, silently disabling the repo's own gitleaks/lint hook. Arguments are now parsed strictly before anything is written: `--help`/`-h` prints usage (exit 0); an unknown flag or a non-directory argument prints usage (exit 2). A pre-commit without the installer's marker line is never overwritten: it is moved to `pre-commit.prev` and the stub runs it first (a failure blocks the commit, a missing one fails closed), then the ledger check. `--force` over a foreign `core.hooksPath` chains that dir's `pre-commit` in place. Re-running is idempotent and never chains twice. Caveat: re-running `install-hooks.mjs` rewrites the same `pre-commit` and drops the ledger stub; re-run the ledger installer after it (`--check` flags it).
+
 ## [0.28.0] - 2026-12-09
 
 Plugin v0.28.0: ledger flow rule (D096, owner rule 2026-12-09).
