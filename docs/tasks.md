@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T61 — Credential store: agents cannot write or delete entries.** The credential store guard denies reads and cmdkey writes, but not CredWrite/CredDelete, New-/Remove-StoredCredential, keyring set/delete, security add-/delete-generic-password, secret-tool store/clear, or interpreter code doing the same. Deny every agent write or delete of any entry (the owner path is store-secret.ps1). Reads of names, exists and text mentions stay allowed. A consuming project relies on this for an owner-only ON switch. Fixtures: each write form denied, each mention allowed.
+  planned: 2026-12-12
+  by: plugin CEO
+
 - [ ] **#T60 — Shared ledger repo: locked writes, no stash.** Uncommitted edits of two sessions in a shared ledger checkout were swept into a stash by a pull with autostash. (1) task.mjs and the ledger tools take the desk's intent lock, commit only their own file and pull with plain rebase. (2) A guard refuses git stash, --autostash, reset --hard, checkout of files and clean in a repo that holds a ledger. (3) A hand edit left uncommitted is refused at the next ledger write by another tool, naming the file. Need the lock's path and format from the desk. Tests for each refusal.
   planned: 2026-12-15
   by: plugin CEO
