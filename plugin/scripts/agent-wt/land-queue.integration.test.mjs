@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,12 +17,14 @@ const origin = join(base, "origin.git");
 const repo = join(base, "repo");
 const gateLog = join(base, "gate.log");
 const gateScript = join(base, "gate.sh");
+const glock = join(base, "gate-lock"); // MAPLE_GATE_LOCK_DIR: tests never touch the real machine-wide lock
+const lockRec = join(base, "lock.rec");
 
 const run = (cwd, cmd, args, env = {}) => spawnSync(cmd, args, { cwd, encoding: "utf8", env: { ...process.env, ...env } });
 const g = (cwd, ...args) => { const r = run(cwd, "git", args); assert.equal(r.status, 0, `git ${args.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
 
 // the gate: records the tip it ran on; red while bad.txt exists in the tree
-writeFileSync(gateScript, `#!/usr/bin/env bash\ngit rev-parse HEAD >> "${posix(gateLog)}"\nif [ -f bad.txt ]; then for i in $(seq 1 100); do echo "noise line $i"; done; echo "gate cwd: $(pwd)" >&2; echo "gate: bad.txt present" >&2; exit 7; fi\nexit 0\n`);
+writeFileSync(gateScript, `#!/usr/bin/env bash\ngit rev-parse HEAD >> "${posix(gateLog)}"\nif [ -n "$MAPLE_GATE_LOCK_HELD" ]; then { echo "HELD=$MAPLE_GATE_LOCK_HELD"; cat "$(cygpath -u "$MAPLE_GATE_LOCK_HELD" 2>/dev/null || echo "$MAPLE_GATE_LOCK_HELD")/holder.json"; } > "${posix(lockRec)}"; fi\nif [ -f bad.txt ]; then for i in $(seq 1 100); do echo "noise line $i"; done; echo "gate cwd: $(pwd)" >&2; echo "gate: bad.txt present" >&2; exit 7; fi\nexit 0\n`);
 run(base, "git", ["init", "-q", "--bare", "-b", "main", origin]);
 run(base, "git", ["init", "-q", "-b", "main", repo]);
 for (const [k, v] of [["user.email", "t@t"], ["user.name", "t"], ["commit.gpgsign", "false"]]) g(repo, "config", k, v);
@@ -39,7 +41,7 @@ const common = realpathSync(join(repo, ".git"));
 const lockDir = join(common, "maple-land.lock");
 const queueDir = () => join(common, "maple", "land-queue", "origin--main");
 
-const ENV = { MAPLE_LAND_POLL: "1", MAPLE_LAND_WAIT: "120", GIT_TERMINAL_PROMPT: "0" };
+const ENV = { MAPLE_LAND_POLL: "1", MAPLE_LAND_WAIT: "120", GIT_TERMINAL_PROMPT: "0", MAPLE_GATE_LOCK_DIR: glock, MAPLE_GATE_LOCK_HELD: "", MAPLE_GATE_LOCK: "", MAPLE_GATE_LOCK_POLL_MS: "100" };
 let seq = 0;
 /** worktree + one commit on a new agent branch */
 function branch(slug, files) {
@@ -232,6 +234,91 @@ await t("a green gate writes no failure log", async () => {
   assert.doesNotMatch(r.out, /land gate failure log/);
   assert.equal(readdirSync(join(queueDir(), "results")).length, 0);
   g(repo, "pull", "-q", "--ff-only", "origin", "main");
+});
+
+// ---- machine-wide gate lock: the project's own gate command runs under it (lock dir is a temp dir) ----------------
+const slot0 = join(glock, "slot-0");
+const readRec = () => { const t = readFileSync(lockRec, "utf8"); return { held: t.match(/^HELD=(.*)$/m)[1].trim(), holder: JSON.parse(t.slice(t.indexOf("{"))) }; };
+const plantHolder = () => { mkdirSync(slot0, { recursive: true }); writeFileSync(join(slot0, "holder.json"), JSON.stringify({ pid: process.pid, repo: "/another/repo", label: "other gate", startedAt: new Date().toISOString(), host: hostname() })); };
+const dropWt = (slug) => { spawnSync("git", ["worktree", "remove", "--force", join(repo, ".worktrees", slug)], { cwd: repo }); spawnSync("git", ["branch", "-D", `agent/${slug}`], { cwd: repo }); };
+
+await t("--no-push: the gate holds a machine-wide slot (label land <slug>) while it runs, frees it after (green)", async () => {
+  resetGate(); rmSync(lockRec, { force: true }); rmSync(glock, { recursive: true, force: true });
+  const r = await land(branch("lg1", { "lg1.txt": "1" }), ["--no-push"]).done;
+  assert.equal(r.code, 0, r.out);
+  const rec = readRec();
+  assert.equal(posix(rec.held), posix(slot0), "the gate saw MAPLE_GATE_LOCK_HELD = the slot");
+  assert.equal(rec.holder.label, "land lg1");
+  assert.equal(existsSync(slot0), false, "slot freed after a green gate");
+  dropWt("lg1");
+});
+
+await t("--no-push: a red gate frees the slot too, and the gate's failure still fails the land", async () => {
+  resetGate(); rmSync(lockRec, { force: true });
+  const r = await land(branch("lg2", { "bad.txt": "x" }), ["--no-push"]).done;
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /gate \(gate\) FAILED/);
+  assert.match(r.out, /gate: bad\.txt present/, "gate output reaches the lander");
+  assert.equal(readRec().holder.label, "land lg2");
+  assert.equal(existsSync(slot0), false, "slot freed after a red gate");
+  dropWt("lg2");
+});
+
+await t("queue path: the batch gate holds a slot (label land batch of 1), frees it after; exit/output handling unchanged", async () => {
+  resetGate(); rmSync(lockRec, { force: true });
+  const ok = await land(branch("lg3", { "lg3.txt": "3" })).done;
+  assert.equal(ok.code, 0, ok.out);
+  assert.equal(readRec().holder.label, "land batch of 1");
+  assert.equal(posix(readRec().held), posix(slot0));
+  assert.equal(existsSync(slot0), false, "slot freed after a green batch gate");
+  g(repo, "pull", "-q", "--ff-only", "origin", "main");
+  rmSync(lockRec, { force: true });
+  const bad = await land(branch("lg4", { "bad.txt": "x" })).done;
+  assert.notEqual(bad.code, 0);
+  assert.match(bad.out, /NOT landed - gate \(gate\) failed on this branch/);
+  const lg = bad.out.slice(bad.out.indexOf("---- land gate failure log"));
+  assert.match(lg, /exit code: 7\n/, "the gate's own exit code survives the wrapper");
+  assert.match(lg, /noise line 100\n/, "gate output still captured through tee");
+  assert.equal(existsSync(slot0), false, "slot freed after a red batch gate");
+  dropWt("lg4");
+});
+
+await t("--no-push with the only slot held by a live holder: the land fails with the lock's message and the gate does NOT run", async () => {
+  resetGate(); rmSync(lockRec, { force: true }); rmSync(glock, { recursive: true, force: true });
+  plantHolder();
+  const r = await land(branch("lg5", { "lg5.txt": "5" }), ["--no-push"], { MAPLE_GATE_LOCK_WAIT_SECONDS: "2" }).done;
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /no gate slot after \d+s[\s\S]*NOT running unlocked/);
+  assert.match(r.out, /repo \/another\/repo, other gate/, "names the holder");
+  assert.equal(gateRuns(), 0, "the gate never ran");
+  assert.equal(existsSync(lockRec), false);
+  assert.ok(existsSync(join(slot0, "holder.json")), "the live holder's slot is untouched");
+  dropWt("lg5");
+});
+
+await t("queue path with the only slot held: no gate run, no bisect blame, the branch is told to re-run", async () => {
+  resetGate(); rmSync(lockRec, { force: true });
+  plantHolder();
+  const dir = branch("lg6", { "lg6.txt": "6" });
+  const r = await land(dir, [], { MAPLE_GATE_LOCK_WAIT_SECONDS: "2" }).done;
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /no machine-wide gate slot within MAPLE_GATE_LOCK_WAIT_SECONDS; the gate did NOT run/);
+  assert.equal(gateRuns(), 0, "the gate never ran");
+  assert.ok(existsSync(dir), "the worktree is kept");
+  rmSync(glock, { recursive: true, force: true });
+  const ok = await land(dir).done; // slot free again: the same branch lands
+  assert.equal(ok.code, 0, ok.out);
+  g(repo, "pull", "-q", "--ff-only", "origin", "main");
+});
+
+await t("a nested run (MAPLE_GATE_LOCK_HELD = a live slot) takes no second slot and does not deadlock", async () => {
+  resetGate(); rmSync(lockRec, { force: true }); rmSync(glock, { recursive: true, force: true });
+  plantHolder();
+  const r = await land(branch("lg7", { "lg7.txt": "7" }), ["--no-push"], { MAPLE_GATE_LOCK_HELD: slot0, MAPLE_GATE_LOCK_WAIT_SECONDS: "2" }).done;
+  assert.equal(r.code, 0, r.out);
+  assert.equal(readRec().holder.label, "other gate", "the gate ran under the existing holder, no second slot");
+  rmSync(glock, { recursive: true, force: true });
+  dropWt("lg7");
 });
 
 try { run(repo, "git", ["worktree", "prune"]); } catch { /* best effort */ }

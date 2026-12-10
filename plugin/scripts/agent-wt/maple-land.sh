@@ -50,6 +50,8 @@ if [ -z "$GATE_CMD" ]; then
   maple_die "no gate command configured for tier '$TIER' (maple.config.json ci.tiers.$TIER). Refusing to land ungated — configure a command, or pass --tier for one that has one. If maple.config.json itself looks wrong, run: node \"\$CLAUDE_PLUGIN_ROOT/scripts/validate-config.mjs\""
 fi
 
+maple_gate_lock_require   # the gate runs under the machine-wide lock; never silently unlocked
+
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 maple_is_agent_branch "$BRANCH" \
   || maple_die "not on an agent branch (HEAD=$BRANCH, expected pattern '$MAPLE_NAME_PATTERN'). maple-land runs from inside a maple-start worktree."
@@ -127,7 +129,7 @@ else
     maple_die "rebase onto $BASE hit conflicts. Resolve in this worktree, commit, then re-run maple-land."
   fi
   maple_log "running gate ($TIER): $GATE_CMD …"
-  if ! ( cd "$WT_DIR" && eval "$GATE_CMD" ); then
+  if ! ( cd "$WT_DIR" && maple_run_gate "land $SLUG" "$GATE_CMD" ); then
     maple_die "gate ($TIER) FAILED — fix in this worktree and re-run maple-land."
   fi
   maple_ok "gate passed"

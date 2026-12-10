@@ -120,7 +120,7 @@ Otherwise:
    ```
    Exceeded → `git reset --hard "$PRE_SHA"`, `outcome: "budget-exceeded"`,
    report; the task stays open for a future cycle with a fresh budget.
-5. **Run the full gate** (`eval "$GATE_CMD"`).
+5. **Run the full gate** (`maple_run_gate "burn-backlog gate" "$GATE_CMD"`, the machine-wide gate lock).
    - **Gate red** → `git reset --hard "$PRE_SHA"`, record `outcome:
      "failed"` + the gate's failing step in state, task stays open in
      `tasks.md` (never marked done without a passing gate).

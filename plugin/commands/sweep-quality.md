@@ -118,7 +118,7 @@ Otherwise, for the one candidate found:
    **green** after. If the candidate is a bug fix, write a regression test
    for it using the same red-before-fix / green-after discipline as
    `/sweep-errors` step 2.3-2.5.
-4. **Run the full gate** (`eval "$GATE_CMD"`).
+4. **Run the full gate** (`maple_run_gate "sweep-quality gate" "$GATE_CMD"`, the machine-wide gate lock).
    - **Gate red** → `git reset --hard "$PRE_SHA"`, record the candidate in
      `discarded` with the failure reason, try a different candidate next
      cycle (don't retry the same one blind within this run).

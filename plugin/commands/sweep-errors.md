@@ -113,7 +113,7 @@ Otherwise, for this cluster:
    discard the test, move on (never keep a green "regression" test, it
    proves nothing).
 4. **Apply the fix.**
-5. **Run the full gate** (`eval "$GATE_CMD"`), which re-runs the regression
+5. **Run the full gate** (`maple_run_gate "sweep-errors gate" "$GATE_CMD"`, the machine-wide gate lock), which re-runs the regression
    test among everything else — confirm it now passes (**green**) as part
    of a passing gate.
    - **Gate red** (including the regression test itself still failing) →

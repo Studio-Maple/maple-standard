@@ -113,6 +113,34 @@ maple_warn() { printf '\033[33m[maple] ! %s\033[0m\n' "$*" >&2; }
 maple_die()  { printf '\033[31m[maple] \xe2\x9c\x97 %s\033[0m\n' "$*" >&2; exit 1; }
 maple_ok()   { printf '\033[32m[maple] \xe2\x9c\x93 %s\033[0m\n' "$*" >&2; }
 
+# ── machine-wide gate lock for a project's own gate command (docs/quality.md) ────────────────────────────
+# A project whose ci.tiers.<tier> is its OWN script never goes through the plugin's ci-local.sh, so it never took a
+# slot. Every place the plugin runs such a command goes through maple_run_gate instead of a bare eval.
+# maple_gate_lock_script -> prints the path of machine-lock.mjs (this lib's plugin, else $CLAUDE_PLUGIN_ROOT); 1 if none.
+maple_gate_lock_script() {
+  local cand
+  for cand in "$(dirname "${BASH_SOURCE[0]}")/../.." "${CLAUDE_PLUGIN_ROOT:-}"; do
+    [ -n "$cand" ] && [ -f "$cand/scripts/gate/machine-lock.mjs" ] && { printf '%s\n' "$cand/scripts/gate/machine-lock.mjs"; return 0; }
+  done
+  return 1
+}
+# maple_gate_lock_require -> dies (before any work) when the lock cannot be taken: a gate is never run unlocked silently.
+maple_gate_lock_require() {
+  command -v node >/dev/null 2>&1 || maple_die "node not found: cannot take the machine-wide gate lock, so the gate is not run. Install node (or set MAPLE_GATE_LOCK=off knowingly: recorded debt)."
+  maple_gate_lock_script >/dev/null || maple_die "plugin/scripts/gate/machine-lock.mjs not found: cannot take the machine-wide gate lock, so the gate is not run. Update the maple-standard plugin."
+}
+# maple_run_gate <label> <command string> -> runs the configured gate command under the lock, in the CURRENT directory,
+# with stdout/stderr and the exit status exactly as `eval "$cmd"` had them (75 = no slot within MAPLE_GATE_LOCK_WAIT_SECONDS,
+# the command was NOT run). Nested runs (MAPLE_GATE_LOCK_HELD) and MAPLE_GATE_LOCK=off are handled by the wrapper itself.
+maple_run_gate() {
+  local label="$1" cmd="$2" lock
+  if ! command -v node >/dev/null 2>&1 || ! lock="$(maple_gate_lock_script)"; then
+    printf '[maple] machine-wide gate lock unavailable (node or machine-lock.mjs missing): NOT running the gate unlocked.\n' >&2
+    return 127
+  fi
+  node "$lock" run --label "$label" -- bash -c "$cmd"
+}
+
 # ── sandbox-safe sleep ───────────────────────────────────────────────────────
 # The Claude Code Bash sandbox denies /usr/bin/sleep ("Permission denied"), which
 # killed every wait loop. Try the binary; when it is denied, block on a read

@@ -208,7 +208,7 @@ maple_q_gate() {
   git -C "$MAPLE_Q_INTEG" checkout -q --detach "$1" || return 99
   [ -n "$MAPLE_Q_GATE_OUT" ] || MAPLE_Q_GATE_OUT="$MAPLE_Q_DIR/.gate-out-$$"
   : >"$MAPLE_Q_GATE_OUT"
-  { ( cd "$MAPLE_Q_INTEG" && eval "$MAPLE_Q_GATE_CMD" ) 2>&1; } | tee "$MAPLE_Q_GATE_OUT" || rc=$?
+  { ( cd "$MAPLE_Q_INTEG" && maple_run_gate "land batch of ${MAPLE_Q_BATCH_N:-1}" "$MAPLE_Q_GATE_CMD" ) 2>&1; } | tee "$MAPLE_Q_GATE_OUT" || rc=$?
   if [ "$rc" -ne 0 ]; then
     MAPLE_Q_GATE_FAIL="$MAPLE_Q_GATE_OUT.fail"; MAPLE_Q_GATE_RC="$rc"; MAPLE_Q_GATE_SHA="$1"
     cp -f "$MAPLE_Q_GATE_OUT" "$MAPLE_Q_GATE_FAIL"
@@ -268,7 +268,14 @@ maple_q_batch() {
 
   # 2. ONE gate on the combined tip
   maple_log "running ONE gate ($MAPLE_Q_TIER) on the combined tip of $n branch(es): $MAPLE_Q_GATE_CMD"
+  MAPLE_Q_BATCH_N="$n"
   rc=0; maple_q_gate "$tip" || rc=$?
+  if [ "$rc" -eq 75 ] && grep -q "NOT running unlocked" "$MAPLE_Q_GATE_OUT" 2>/dev/null; then
+    # the machine-wide gate lock gave no slot in time: the gate never ran, so no branch is to blame (no bisect)
+    maple_warn "no machine-wide gate slot (MAPLE_GATE_LOCK_WAIT_SECONDS): the gate did not run"
+    for name in "${acc[@]}"; do maple_q_result "$name" error "no machine-wide gate slot within MAPLE_GATE_LOCK_WAIT_SECONDS; the gate did NOT run - re-run maple-land"; done
+    _maple_q_unlock; maple_q_integ_drop; return 0
+  fi
   if [ "$rc" -ne 0 ]; then
     maple_warn "gate FAILED on the combined tip"
     if [ "$n" -eq 1 ]; then
@@ -282,6 +289,7 @@ maple_q_batch() {
     while [ $((hi - lo)) -gt 1 ]; do
       mid=$(((lo + hi) / 2)); probes=$((probes + 1))
       maple_log "bisect: gating the first $mid of $n branch(es) (tip ${tips[$((mid - 1))]:0:10})"
+      MAPLE_Q_BATCH_N="$mid"
       if maple_q_gate "${tips[$((mid - 1))]}"; then lo="$mid"; trail="$trail; first $mid: green"; else hi="$mid"; trail="$trail; first $mid: red"; fi
     done
     culprit="${acc[$((hi - 1))]}"
