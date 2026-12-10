@@ -471,6 +471,7 @@
         "plugin/hooks/guards/security-mode.mjs",
         "plugin/hooks/guards/mcp-surface-guard.mjs",
         "plugin/hooks/guards/credential-store-guard.mjs",
+        "plugin/hooks/guards/session-inbox-guard.mjs",
         "plugin/hooks/guards/secret-shell-guard.mjs",
         "plugin/hooks/guards/secret-write-guard.mjs",
         "plugin/scripts/secrets/maple-secret.mjs",
