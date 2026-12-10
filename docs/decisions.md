@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D110 | 2026-12-10 | The CI project gets a standing PM session
+Owner, 2026-12-11: yes, not urgent. The shared CI project gets its own standing PM session like the other projects; until it starts, the plugin CEO plans its work.
+
 ## D109 | 2026-12-10 | Critical CVEs on an unchanged image, and pre-deploy scans after a docs-only commit
 Owner, 2026-12-11. (1) A critical CVE with a fix available blocks the release even on a third-party image identical to production: the one named exception to D107. (2) A critical with no fix status on an unchanged image is dated debt with a loud line, not a block. (3) Amends D077: when a commit changes only docs or data and the code hash equals the one already scanned, the pre-deploy scan results are reused; code that was tested is not tested again.
 
