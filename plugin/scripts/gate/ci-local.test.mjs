@@ -2,7 +2,8 @@
 // reason fails before any check runs. These cases exit in milliseconds - nothing heavy is started.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findBash, toPosix } from "./find-bash.mjs";
@@ -17,8 +18,9 @@ if (!existsSync(SCRIPT)) {
   process.exit(0);
 }
 const bash = findBash();
+const LOCK_DIR = mkdtempSync(join(tmpdir(), "ci-local-lock-")); // the machine-wide gate lock (#T31) must not queue behind a real gate
 const run = (args, env = {}) => spawnSync(bash, [toPosix(SCRIPT), ...args], {
-  cwd: ROOT, encoding: "utf8", env: { ...process.env, CI_PREPUSH: "", ...env }, timeout: 60000,
+  cwd: ROOT, encoding: "utf8", env: { ...process.env, CI_PREPUSH: "", MAPLE_GATE_LOCK_DIR: LOCK_DIR, ...env }, timeout: 60000,
 });
 
 t("an unknown tier is refused (core and full no longer exist)", () => {

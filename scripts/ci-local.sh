@@ -75,6 +75,20 @@ if [ -z "$PLUGIN_DIR" ]; then
 fi
 GATE_CLI="$PLUGIN_DIR/scripts/gate/gate-cli.mjs"
 
+# #T31 machine-wide gate lock: ONE gate at a time across ALL repos on this machine (docs/quality.md). Every tier, every
+# caller (pre-push, /wt-land, pnpm ci:*, the heavy run) comes through here, so this is the one place it is taken. The
+# script re-runs itself under the lock wrapper; MAPLE_GATE_LOCK_HELD (set by the wrapper, or by a caller that already
+# holds a slot, e.g. heavy-run.mjs) makes the inner run skip this. stdin passes through (the pre-push hook feeds the
+# pushed refs on it). MAPLE_GATE_LOCK=off = unlocked with a loud warning (the wrapper prints it).
+MACHINE_LOCK="$PLUGIN_DIR/scripts/gate/machine-lock.mjs"
+if [ -z "${MAPLE_GATE_LOCK_HELD:-}" ] && { [ "$TIER" = fast ] || [ "$TIER" = gate ] || [ "$TIER" = heavy ]; }; then
+  if [ -f "$MACHINE_LOCK" ]; then
+    exec node "$MACHINE_LOCK" run --label "ci-local $TIER" -- bash "$ROOT_DIR/scripts/${_self##*/}" "$@"
+  else
+    echo "!! machine-wide gate lock not found ($MACHINE_LOCK): running without it (update the maple-standard plugin)" >&2
+  fi
+fi
+
 # Shared inputs: a change here can alter the verdict of EVERY check, so the gate runs everything.
 # Configs that affect ONE tool (knip, depcruise, gitleaks) are not here: they escalate only their own step.
 export PP_FULL_RE='^scripts/(ci-local\.(sh|ps1)|lib/)|^plugin/scripts/prepush/|^\.husky/|(^|/)(package\.json|pnpm-lock\.yaml|\.npmrc)$|(^|/)tsconfig[^/]*\.json$|^(eslint\.config\.mjs|vitest\.config\.ts|next\.config\.ts|maple\.config\.json)$|^src/test/setup\.ts$'

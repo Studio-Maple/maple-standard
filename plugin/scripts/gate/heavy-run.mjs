@@ -24,6 +24,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { findBash, toPosix } from "./find-bash.mjs";
 import { git, isRealHeavyPass, mapleDir, readHeavyStamp, sub } from "./gate-state.mjs";
+import { acquire } from "./machine-lock.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MAPLE_LIB = join(HERE, "..", "agent-wt", "maple-lib.sh");
@@ -144,14 +145,18 @@ export async function main(argv, log = console.log) {
   const wt = join(root, ".worktrees", `_heavy-${sha.slice(0, 8)}`);
   const report = { sha, remote, target, command, startedAt: new Date().toISOString(), worktree: wt, log: logFile, status: "error" };
   let code = 2;
+  let slot = null;
   try {
+    // #T31: one gate at a time across all repos. Taken before the worktree exists, so a waiting run holds no checkout; the
+    // child inherits MAPLE_GATE_LOCK_HELD, so the ci-local.sh it runs does not queue for a second slot.
+    slot = await acquire({ label: "heavy-run", cwd: root });
     mkdirSync(join(root, ".worktrees"), { recursive: true });
     if (existsSync(wt)) removeWorktree(root, wt); // a leftover from a killed run
     addWorktree(root, wt, sha);
     log(`heavy-run: ${sha.slice(0, 10)} (${remote}/${target}) in ${wt}\n  command: ${command}\n  log: ${logFile}`);
 
     const out = createWriteStream(logFile);
-    const child = spawn(findBash(), ["-c", command], { cwd: wt, env: { ...process.env, MAPLE_HEAVY_RUN: "1", CI: process.env.CI || "" }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(findBash(), ["-c", command], { cwd: wt, env: { ...process.env, ...slot.env, MAPLE_HEAVY_RUN: "1", CI: process.env.CI || "" }, stdio: ["ignore", "pipe", "pipe"] });
     child.stdout.pipe(out, { end: false });
     child.stderr.pipe(out, { end: false });
     let timedOut = false;
@@ -176,6 +181,7 @@ export async function main(argv, log = console.log) {
     console.error("heavy-run: " + report.error);
   } finally {
     try { removeWorktree(root, wt); } catch (e) { report.cleanupError = String(e.message || e); console.error("heavy-run: " + report.cleanupError); }
+    slot?.release();
     releaseLock(lock);
     report.endedAt = report.endedAt || new Date().toISOString();
     const tmp = `${base}.json.tmp`;

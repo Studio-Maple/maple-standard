@@ -13,6 +13,7 @@ import { mapleDir, readHeavyStamp, recordDebt, unpaidDebt, writeHeavyStamp } fro
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "gate-cli.mjs").replace(/\\/g, "/");
 const base = realpathSync(mkdtempSync(join(tmpdir(), "heavy-run-")));
+process.env.MAPLE_GATE_LOCK_DIR = join(base, "machine-gate-lock"); // #T31: never queue behind a real gate on this machine
 const origin = join(base, "origin.git");
 const repo = join(base, "repo");
 const run = (cwd, cmd, args) => spawnSync(cmd, args, { cwd, encoding: "utf8" });

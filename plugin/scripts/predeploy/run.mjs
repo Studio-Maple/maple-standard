@@ -33,6 +33,7 @@ import { liveScanDebt, reportPath, stampPath, writeJson } from "./state.mjs";
 import { beginRun, fmtGB, finishRun, preflight, pruneCli } from "./runs.mjs";
 import { runChecks } from "./check-runner.mjs";
 import { gatePreflight, preflightLines, structuralFindings } from "./gate-preflight.mjs";
+import { acquire } from "../gate/machine-lock.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -189,7 +190,10 @@ export async function main(argv, opts = {}) {
 
   const pre = preflight(root, pd, { pruneCmd: `node "${join(HERE, "run.mjs")}" prune --all`, log: (m) => console.log(m), free: opts.free });
   if (!pre.ok) { console.error(pre.message); return 2; }
-  const run = beginRun(root, sha.slice(0, 12));
+  // #T31: the scanners are the heavy part - one gate at a time across all repos (re-entrant under a gate that already holds a slot).
+  const slot = await acquire({ label: "predeploy-gate", cwd: root });
+  let run;
+  try { run = beginRun(root, sha.slice(0, 12)); } catch (e) { slot.release(); throw e; }
   let code = 2;
   try {
     code = await gateBody({ args, today, root, pd, subset, dirty, sha, al, dl, idl, selected, pf, runDir: run.dir });
@@ -198,6 +202,7 @@ export async function main(argv, opts = {}) {
     const done = finishRun(run, { sha, exit: code });
     if (!args.json) console.log(`run workspace pruned (${fmtGB(done.freedBytes)} freed): ${run.dir}`);
     for (const e of done.errors.slice(0, 5)) console.error(`could not remove: ${e}`);
+    slot.release();
   }
 }
 

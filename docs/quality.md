@@ -83,6 +83,26 @@ shared plugin file changed, docs-drift only for `docs/`, the checker or a delete
   (e.g. a project's `scripts/lib/prepush-lib.sh`). Decisions use bash builtins only, because a fork costs seconds on a
   loaded Windows box.
 
+## The machine-wide gate lock (#T31)
+
+The land queue and the per-checkout gate locks are per repo, so gates of different repos used to run at once and overload the machine. One lock now caps the gates running across **all** repos on the machine at N (default 1). It is taken once per gate run at `scripts/ci-local.sh` (every tier; pre-push, `/wt-land`, `pnpm ci:*` and the scheduled heavy run all pass through it) and around the scanners of the predeploy gate (`plugin/scripts/predeploy/run.mjs`); a land's rebase and push steps do not take it. One implementation: `plugin/scripts/gate/machine-lock.mjs`.
+
+**Protocol** (any tool, e.g. a desk's own land runner, takes the same lock):
+
+- **Home:** `<os.homedir()>/.maple/gate-lock/` (tests: env `MAPLE_GATE_LOCK_DIR`).
+- **Slots:** sub-directories `slot-0 .. slot-(N-1)`, taken with an atomic `mkdir`. N = env `MAPLE_GATE_SLOTS`, else `<home>/.maple/machine.json` key `gateSlots`, else 1. (`MAPLE_GATE_SLOTS` is also read by the older per-step heavy-slot limiter above, default 2; with one gate at a time that limiter rarely queues.)
+- **`holder.json`** inside a held slot: `{ "pid", "childPid"?, "repo", "label", "startedAt", "host" }`; `repo` is the git top level, `pid` the process that holds the slot, `childPid` the command the CLI wrapper started.
+- **Stale rule:** a slot is stale when neither `pid` nor `childPid` is alive, or when it has no `holder.json` and is older than 30 s. A stale slot is removed (rename-away under a short `.steal` mutex, so two waiters cannot remove each other's fresh slot) and re-taken. A live holder is never robbed, however old. A holder on another `host` is treated as alive.
+- **Re-entrancy:** the holder exports `MAPLE_GATE_LOCK_HELD=<slot path>` to its children. An acquire that sees it, with a live `holder.json` behind it, takes no second slot - this is what stops land -> gate and pre-push -> gate from deadlocking.
+- **Waiting:** poll every ~3 s; one progress line at the start and then about once a minute naming who holds each slot (repo, label, minutes). No timeout by default; env `MAPLE_GATE_LOCK_WAIT_SECONDS=<n>` caps the wait, after which the CLI exits **75** without running the command (it never proceeds unlocked). No FIFO order between waiters.
+- **Release:** remove the slot dir (only when `holder.json` still names you). The CLI wrapper also releases on SIGINT/SIGTERM/SIGHUP.
+- **Off switch:** env `MAPLE_GATE_LOCK=off` runs unlocked with a loud one-line warning. Emergency use only: treat it as recorded debt, not a routine switch.
+
+**Recommended way to take it** (do not re-implement the protocol):
+`node <plugin>/scripts/gate/machine-lock.mjs run [--label <text>] -- <command...>` acquires a slot, runs the command with stdio inherited, releases on exit, and passes the exit code through (`bash` is resolved to Git Bash on Windows, never WSL). `node machine-lock.mjs status` prints the slots. Node callers import `acquire()` from the same module (`heavy-run.mjs` and the predeploy gate do).
+
+Limits: if the wrapper is killed hard (SIGKILL, `taskkill /F`) it cannot release; the slot is freed by the stale rule once its child is gone too. On Windows a SIGTERM cannot be caught, so only SIGINT/SIGHUP/SIGBREAK release cleanly there.
+
 ## One runner
 
 `scripts/ci-local.sh` is the only gate runner (D066). `scripts/ci-local.ps1` is a **shim**: it finds Git for Windows'
