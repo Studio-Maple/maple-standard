@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T57 — Ledger: title lint, duplicate refusal, parent tasks.** Owner: the board is unreadable. Enforced in task.mjs add/set and the ledger pre-commit, for new and changed entries only. (1) Title is a short label, 8 to 60 chars, no ids, SHAs, paths or code names; refusal suggests a short form. (2) add refuses a near match of an open task and names it; exits are --parent or --not-dup with a reason. (3) parent field; a parent closes only when its children are closed. (4) A read-only report per ledger of long titles and duplicate clusters. Negative tests for each.
+  planned: 2026-12-15
+  by: plugin CEO
+
 - [ ] **#T56 — Drive proofs: custom driver per app, and a UI task closes only with proof.** Owner: each app uses efficient global or custom drivers for proofs. (1) maple.config.json drive.driver names a per-app driver script for flows the shared drive CLI cannot reach; it writes the same proof.json contract and runs under a time cap. (2) task.mjs done refuses a task tagged ui without a passing proof.json for that task at or after the landed SHA; no flag skips it. (3) One browser per run, fixtures over live login. Negative tests: no proof, failed proof, proof older than the SHA.
   planned: 2026-12-16
   by: plugin CEO
