@@ -11,7 +11,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { evaluate } from "../../hooks/guard.mjs";
 import { questionOptions, run as hookRun } from "../../hooks/tickets.mjs";
-import { CLI_HARD_MS, main as cliMain } from "../tickets/cli.mjs";
+import { CLI_HARD_MS, CREATE_TIMEOUT_MS, main as cliMain } from "../tickets/cli.mjs";
+import { request } from "../tickets/client.mjs";
 import { cachePath, callDesk, mainRootFs } from "../tickets/lib.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -228,6 +229,32 @@ try {
     mkdirSync(join(blk.root, ".maple"), { recursive: true });
     writeFileSync(join(blk.root, ".maple", "session-roles.json"), JSON.stringify([{ sessionId: "g5", role: "pm" }]));
     assert.ok((await edit(blk, "g5")).deny, "a pm session still needs a ticket");
+  });
+
+  await t("task create waits 30 s and a timeout never invites a blind retry (no duplicates, desk not marked down)", async () => {
+    const tgt = { apiUrl: API, tokenRef: REF };
+    assert.equal(callDesk(tgt, "POST", "/v1/tickets/tasks", {}, { spawn: () => ({ status: 6, stdout: "" }) }).kind, "down"); // default: unchanged for the hooks
+    assert.equal(callDesk(tgt, "POST", "/v1/tickets/tasks", {}, { timeoutKind: true, spawn: () => ({ status: 6, stdout: "" }) }).kind, "timeout");
+    const timedOut = await request({ url: API, method: "POST", path: "/v1/tickets/tasks", timeout: "250" }, "{}", { env: { MAPLELENS_WRITE_TOKEN: "t" }, fetchImpl: () => Promise.reject(Object.assign(new Error("x"), { name: "TimeoutError" })) });
+    assert.equal(timedOut.code, 6);
+    const refused = await request({ url: API, method: "POST", path: "/v1/tickets/tasks" }, "{}", { env: { MAPLELENS_WRITE_TOKEN: "t" }, fetchImpl: () => Promise.reject(new Error("ECONNREFUSED")) });
+    assert.equal(refused.code, 4);
+    const r = repo({ tickets: "block", writeTokenRef: REF });
+    const prev = process.cwd();
+    process.chdir(r.root);
+    try {
+      const seen = [];
+      const x = cliMain(["new", "A new task", "--session", "ct1"], { env: r.env, call: (tg, m, p, b, o) => { seen.push({ p, o }); return { kind: "timeout", status: null, body: null }; } });
+      assert.equal(x.code, 1);
+      assert.match(x.stderr, /Do NOT run .ticket new again/);
+      const create = seen.find((c) => c.p.startsWith("/v1/tickets/tasks"));
+      assert.equal(create.o.timeoutMs, CREATE_TIMEOUT_MS);
+      assert.equal(create.o.timeoutKind, true);
+      assert.ok(CREATE_TIMEOUT_MS >= 30000 && CREATE_TIMEOUT_MS < CLI_HARD_MS);
+      assert.ok(!existsSync(cachePath(r.root, "ct1")) || cacheOf(r.root, "ct1")?.desk?.up !== false); // a create that timed out does not mark the desk down
+    } finally {
+      process.chdir(prev);
+    }
   });
 
   await t("slow is not down: a spawn-cap timeout is 'slow'; a slow session-start check keeps block mode armed; /ticket waits longer, says so, and repairs the cached desk", async () => {

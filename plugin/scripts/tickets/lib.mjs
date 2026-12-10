@@ -188,11 +188,12 @@ export function logEvent(cfg, ev, now = new Date()) {
  * no-credential = the credential ref is not stored.
  * `hardMs` caps the whole spawn (wrapper start included); default timeoutMs + 2500. Hot-path callers set it tight.
  */
-export function callDesk({ apiUrl, tokenRef }, method, path, body, { timeoutMs = 1500, hardMs, env = process.env, spawn = spawnSync } = {}) {
+export function callDesk({ apiUrl, tokenRef }, method, path, body, { timeoutMs = 1500, hardMs, env = process.env, spawn = spawnSync, timeoutKind = false } = {}) {
   const args = [SECRET, "run", "--env", `${TOKEN_ENV}=${tokenRef}`, "--", process.execPath, CLIENT, "--url", apiUrl, "--method", method, "--path", path, "--timeout", String(timeoutMs)];
   const r = spawn(process.execPath, args, { input: body === undefined ? "" : JSON.stringify(body), encoding: "utf8", timeout: hardMs ?? timeoutMs + 2500, windowsHide: true, env });
   if (r.error) return { kind: r.error.code === "ETIMEDOUT" ? "slow" : "down", status: null, body: null };
   if (r.status === 2) return { kind: "no-credential", status: null, body: null };
+  if (r.status === 6) return { kind: timeoutKind ? "timeout" : "down", status: null, body: null }; // request sent, no answer in time: only callers that ask (non-idempotent writes) see it apart from "down"
   if (r.status !== 0) return { kind: r.status === 5 ? "no-credential" : "down", status: null, body: null };
   let out;
   try {

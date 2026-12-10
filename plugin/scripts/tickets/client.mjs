@@ -2,7 +2,7 @@
 // Desk client for session tickets (docs/session-tickets.md). Run ONLY through the sanctioned wrapper, which injects the token:
 //   node maple-secret.mjs run --env MAPLELENS_WRITE_TOKEN=<ref> -- node client.mjs --url <desk> --method GET|POST --path /v1/tickets/... [--timeout ms]
 // JSON body on stdin (POST). The token comes ONLY from the env var MAPLELENS_WRITE_TOKEN; it is never printed.
-// Stdout: one line {"status":<http status>,"body":<parsed json or null>}. Exit 0 = got an HTTP answer, 4 = network error / timeout, 5 = bad input / no token.
+// Stdout: one line {"status":<http status>,"body":<parsed json or null>}. Exit 0 = got an HTTP answer, 4 = network error, 6 = no answer inside --timeout, 5 = bad input / no token.
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,7 +29,7 @@ export async function request(opts, stdin, { env = process.env, fetchImpl = glob
   const method = String(opts?.method ?? "").toUpperCase();
   const path = String(opts?.path ?? "");
   if (!token || u.protocol !== "http:" || !LOOPBACK.includes(u.hostname) || !["GET", "POST"].includes(method) || !path.startsWith("/v1/tickets") || typeof fetchImpl !== "function") return { code: 5 };
-  const timeout = Math.min(Math.max(Number(opts.timeout) || 1500, 200), 10000);
+  const timeout = Math.min(Math.max(Number(opts.timeout) || 1500, 200), 40000);
   const init = { method, headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeout) };
   if (method === "POST") {
     init.headers["content-type"] = "application/json";
@@ -44,8 +44,8 @@ export async function request(opts, stdin, { env = process.env, fetchImpl = glob
       /* empty or non-JSON body */
     }
     return { code: 0, status: res.status, body };
-  } catch {
-    return { code: 4 };
+  } catch (err) {
+    return { code: err?.name === "TimeoutError" || err?.name === "AbortError" ? 6 : 4 }; // 6 = the desk was reached or tried, but did not answer inside --timeout
   }
 }
 

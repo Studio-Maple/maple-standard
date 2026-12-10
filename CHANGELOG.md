@@ -5,6 +5,11 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.36.3] - 2026-12-10
+
+Plugin v0.36.3: a hung test file fails by name, desk runs skip non-safety hooks, and `/ticket new` stops making duplicates.
+
+- **`/ticket new` no longer makes duplicate tasks.** Creating a task on the desk (ledger add, commit, push) takes longer than the old 5 s limit; the timeout was reported as "desk not reachable", the retry created the task again, and the cache marked the desk down. The create call now waits 30 s, a timeout is reported as "the desk may still be creating the task: do not run it again, bind the task from the board", and it no longer marks the desk down. The desk client tells "no answer in time" (exit 6) apart from a network error (exit 4).
 - **Per-file timeout in the suite runner (C06).** `run-suite.mjs` runs every test file under a watchdog that kills the file's whole process tree on timeout (Windows `taskkill /T /F`, POSIX process-group SIGKILL), fails the file by name (exit 124, listed in the summary), and carries on with the next file. Default 300 s per unit file and 900 s per integration file; override with `MAPLE_TEST_FILE_TIMEOUT_MS`. Test: `run-suite.test.mjs` (hanging fixture with a sleeping child). Not done: the 10-consecutive-green two-concurrent `ci:gate` proof and the jev test hermeticity.
 - **Desk runs skip non-safety hooks (C28, plugin half).** With `MAPLE_DESK_RUN=1`, `hooks/run-latest.mjs` exits 0 silently for every hook under `hooks/` except `guard.mjs`, `guards/*` and `scrub-secrets.mjs`. Documented in `docs/session-tickets.md`; test: `run-latest-desk.test.mjs`. The desk side that sets the variable is built elsewhere.
 

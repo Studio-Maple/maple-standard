@@ -14,6 +14,7 @@ import { callDesk, loadTickets, logEvent, readCache, resolveServing, taskRefOf, 
 
 /** Whole-call cap for this CLI. A session runs it on purpose and can wait: on a busy machine the wrapper's credential read alone takes 10 s+. */
 export const CLI_HARD_MS = 45000;
+export const CREATE_TIMEOUT_MS = 30000; // task create = ledger add + intent commit + push on the desk; 5 s was too short and a retry made duplicates
 const USAGE = 'usage: /ticket [T###] | new "<title>" | log "<what was done>" | done';
 
 /** Returns { code, stdout, stderr }. `deps.call` replaces the desk call (tests). */
@@ -109,7 +110,8 @@ export function main(argv, { env = process.env, now = new Date(), call: rawCall 
   }
   if (cmd === "new") {
     if (!text) return out(2, `new needs a title. ${USAGE}`);
-    const r = dc("POST", "/v1/tickets/tasks", { title: text, bind: true, session_id: sessionId }, { timeoutMs: 5000, env });
+    const r = dc("POST", "/v1/tickets/tasks", { title: text, bind: true, session_id: sessionId }, { timeoutMs: CREATE_TIMEOUT_MS, timeoutKind: true, env });
+    if (r.kind === "timeout" || r.kind === "slow") return out(1, `no answer yet for "${text}": the desk may still be creating the task. Do NOT run /ticket new again: look for the task on the board (or wait a minute) and bind it with /ticket T###`);
     if (r.kind !== "ok") return asError(r);
     const t = r.body?.ticket ?? { task_ref: r.body?.task_ref };
     save({ ticket: t, writesSinceLog: 0, lastLogAt: now.toISOString(), lastNudgeAt: null });
