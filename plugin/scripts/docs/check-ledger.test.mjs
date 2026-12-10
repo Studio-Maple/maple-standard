@@ -146,6 +146,8 @@ const incidentOpenLost = incident.filter((x) => x.id <= 317 && x.open).length;
 
 // --- CLI
 const base = realpathSync(mkdtempSync(join(tmpdir(), "maple-ledger-")));
+// The installed hook looks for a newer plugin copy of the checker under the Claude config dir: point it at an empty one, so these tests never run the machine's installed plugin.
+process.env.CLAUDE_CONFIG_DIR = join(base, "no-claude-config");
 try {
   const f = join(base, "tasks.md");
   writeFileSync(f, ledger(L(1, {}), L(2, { planned: "2026-12-10" })));
@@ -444,7 +446,28 @@ try {
     writeFileSync(ic, text(mostly)); gi("add", "appc");
     gi("mv", "appc/tasks.md", "appc/moved-tasks.md"); mkdirSync(join(intent, "appd")); gi("mv", "appb/tasks.md", "appd/tasks.md");
     c = gi("commit", "-m", "renames");
-    check("hook: a renamed tasks.md is not checked", c.status === 0, c.stderr.slice(0, 300));
+    check("hook: pure renames pass (to another folder, and to another file name)", c.status === 0 && !/bulk-loss/.test(c.stderr), c.stderr.slice(0, 300));
+    // rename plus gut: compared with the OLD path's HEAD content
+    const full = readFileSync(join(intent, "appd", "tasks.md"), "utf8"), fullIds = [...taskStates(full).keys()];
+    const cut = (n) => ledger(...sweptB.filter((x) => !fullIds.slice(0, n).includes(`#T${x.id}`)).map((x) => x.text));
+    const move = (from, to, body) => { mkdirSync(join(intent, to), { recursive: true }); gi("mv", `${from}/tasks.md`, `${to}/tasks.md`); writeFileSync(join(intent, to, "tasks.md"), body); gi("add", to); return gi("commit", "-m", `move ${from} ${to}`); };
+    c = move("appd", "appe", cut(5));
+    check("hook: a rename that also drops 5 open tasks is refused (compared with the old path)", c.status !== 0 && /appe\/tasks.md \(renamed from appd\/tasks.md\) loses 5 open tasks/.test(c.stderr), c.stderr.slice(0, 300));
+    writeFileSync(join(intent, "appe", "tasks.md"), full); gi("add", "appe"); c = gi("commit", "-m", "pure rename after all");
+    check("hook: the same rename with the content intact passes", c.status === 0, c.stderr.slice(0, 300));
+    c = move("appe", "appf", cut(fullIds.length - 2));
+    check("hook: a rename that guts the file (git sees a delete plus a new file) is refused", c.status !== 0 && new RegExp(`appe/tasks.md \\(deleted\\) loses ${fullIds.length} open tasks`).test(c.stderr), c.stderr.slice(0, 300));
+    writeFileSync(join(intent, "appf", "tasks.md"), full); gi("add", "appf"); c = gi("commit", "-m", "pure rename again");
+    check("hook: restored, that rename passes too", c.status === 0, c.stderr.slice(0, 300));
+    gi("rm", "-q", "appf/tasks.md");
+    c = gi("commit", "-m", "delete the ledger");
+    check("hook: a DELETED tasks.md is refused (after = empty, every open task lost)", c.status !== 0 && new RegExp(`appf/tasks.md \\(deleted\\) loses ${fullIds.length} open tasks`).test(c.stderr) && listed(c.stderr).length === 20 && /no override flag/.test(c.stderr), c.stderr.slice(0, 300));
+    gi("reset", "-q", "HEAD", "--", "appf/tasks.md"); gi("checkout", "--", "appf/tasks.md");
+    mkdirSync(join(intent, "appg")); c = commitB(ledger(L(1, OPEN), L(2, OPEN), L(3, { status: "done" }, "x")), "tiny", join(intent, "appg", "tasks.md"), "appg");
+    gi("rm", "-q", "appg/tasks.md"); c = gi("commit", "-m", "delete a tiny ledger");
+    check("hook: deleting a tasks.md with fewer than 4 tasks passes", c.status === 0, c.stderr.slice(0, 300));
+    gi("rm", "-q", "appc/moved-tasks.md"); c = gi("commit", "-m", "delete another file");
+    check("hook: deleting a file that is not a tasks.md is not checked", c.status === 0, c.stderr.slice(0, 300));
   }
   const bad2 = ledger(L(1, { planned: "2026-12-10" }), L(5, {}));
   writeFileSync(ia, bad2); gi("add", "."); gi("config", "--unset", "core.hooksPath");
@@ -507,6 +530,103 @@ try {
   check("--force chains the pre-commit of the old hooksPath in place and leaves it untouched", o.status === 0 && sf.includes(join(other, "pre-commit").replaceAll(sep, "/")) && readFileSync(join(other, "pre-commit"), "utf8") === foreignBody, o.stderr);
   o = cli(R, "--force");
   check("--force re-run is idempotent", o.status === 0 && readFileSync(R.hook, "utf8") === sf && cli(R, "--check").status === 0, o.stderr);
+  // --- the installed hook stays current: the launcher prefers a newer plugin copy, SessionStart refreshes stale copies
+  {
+    const { chooseChecker, RECORD } = await import("./ledger-hook-run.mjs");
+    const { refresh, ownVersion } = await import("./install-ledger-hook.mjs");
+    const refreshHook = await import(pathToFileURL(join(HERE, "..", "..", "hooks", "ledger-hook-refresh.mjs")).href);
+    const KEY = "maple-standard@maple-standard";
+    R = mkRepo("stay-current");
+    check("install writes the launcher and the install record next to the stub", install(R.d).ok && existsSync(join(R.hooks, "ledger-hook-run.mjs")) && JSON.parse(readFileSync(join(R.hooks, RECORD), "utf8")).version === ownVersion() && /ledger-hook-run\.mjs/.test(readFileSync(R.hook, "utf8")) && install(R.d, { check: true }).ok);
+    const cfg = join(base, "cfg-newer"), fake = join(base, "fake-plugin");
+    mkdirSync(join(cfg, "plugins"), { recursive: true }); mkdirSync(join(fake, "scripts", "docs"), { recursive: true });
+    const fakeChecker = join(fake, "scripts", "docs", "check-ledger.mjs");
+    const setInstalled = (version) => writeFileSync(join(cfg, "plugins", "installed_plugins.json"), JSON.stringify({ plugins: { [KEY]: [{ version: "0.0.2", installPath: join(base, "gone") }, { version, installPath: fake }] } }));
+    const genv = { ...process.env, CLAUDE_CONFIG_DIR: cfg, MAPLE_LEDGER_HOOK_TRACE: "1" };
+    const commitFile = (name) => { writeFileSync(join(R.d, name), "x"); spawnSync("git", ["add", name], { cwd: R.d }); return spawnSync("git", ["commit", "-m", name], { cwd: R.d, encoding: "utf8", env: genv }); };
+    writeFileSync(fakeChecker, `process.stderr.write("FAKE-NEWER-CHECKER " + process.argv.slice(2).join(" ") + "\\n"); process.exit(1);\n`);
+    setInstalled("99.0.0");
+    let pick = chooseChecker({ env: genv, dir: R.hooks });
+    cc = commitFile("n1.txt");
+    check("stub: a NEWER installed plugin copy of the checker is preferred over the embedded one", pick.source === "plugin" && cc.status !== 0 && /FAKE-NEWER-CHECKER --staged --repo/.test(cc.stderr), cc.stderr.slice(0, 300));
+    setInstalled("0.0.1");
+    pick = chooseChecker({ env: genv, dir: R.hooks });
+    cc = commitFile("n2.txt");
+    check("stub: an OLDER installed plugin copy is never used (no downgrade); the recorded plugin copy runs", pick.source === "recorded" && cc.status === 0 && !/FAKE-NEWER/.test(cc.stderr) && /checker = recorded/.test(cc.stderr), cc.stderr.slice(0, 300));
+    const recFile = join(R.hooks, RECORD), recKeep = readFileSync(recFile, "utf8");
+    writeFileSync(recFile, JSON.stringify({ root: join(base, "gone"), version: ownVersion() }));
+    pick = chooseChecker({ env: genv, dir: R.hooks });
+    cc = commitFile("n3.txt");
+    check("stub: with no plugin copy readable it falls back to the embedded copy", pick.source === "embedded" && cc.status === 0 && /checker = embedded/.test(cc.stderr), cc.stderr.slice(0, 300));
+    setInstalled(ownVersion());
+    check("stub: an installed copy of the SAME version is used when the recorded path is gone", chooseChecker({ env: genv, dir: R.hooks }).source === "plugin");
+    writeFileSync(recFile, recKeep);
+    check("stub: at the same version the recorded copy wins", chooseChecker({ env: genv, dir: R.hooks }).source === "recorded");
+    writeFileSync(fakeChecker, "this is not ( javascript\n"); setInstalled("99.0.0");
+    cc = commitFile("n4.txt");
+    check("stub: a newer plugin copy that does not load falls back to the embedded copy with one stderr line", cc.status === 0 && (cc.stderr.match(/does not load; using the embedded checker/g) || []).length === 1, cc.stderr.slice(0, 300));
+    check("stub: unreadable installed_plugins.json or record never throws", chooseChecker({ env: { CLAUDE_CONFIG_DIR: join(base, "nope") }, dir: join(base, "nope") }).source === "embedded");
+
+    // an OLD stub (no launcher) keeps working with a refreshed embedded copy, and --check / refresh see it as stale
+    const oldStub = readFileSync(R.hook, "utf8").replace(/runner="[^]*?\nfi\n/, 'node "$checker" --staged --repo "$top" || exit 1\n');
+    const makeStale = () => { writeFileSync(R.hook, oldStub); writeFileSync(join(R.hooks, "check-ledger.mjs"), "process.exit(0); // an old checker without the rule\n"); rmSync(join(R.hooks, "ledger-hook-run.mjs"), { force: true }); rmSync(recFile, { force: true }); };
+    makeStale();
+    check("an old stub differs from the new one and runs the checker directly", oldStub !== readFileSync(join(HERE, "install-ledger-hook.mjs"), "utf8") && !/ledger-hook-run/.test(oldStub) && /check-ledger\.mjs" --staged|\$checker" --staged/.test(oldStub) && !install(R.d, { check: true }).ok);
+    const lf = join(R.d, "tasks.md");
+    writeFileSync(lf, text(blocks(10, () => true))); spawnSync("git", ["add", "tasks.md"], { cwd: R.d }); spawnSync("git", ["commit", "-m", "ledger"], { cwd: R.d, env: genv });
+    writeFileSync(lf, text(blocks(2, () => true))); spawnSync("git", ["add", "tasks.md"], { cwd: R.d });
+    cc = spawnSync("git", ["commit", "-m", "gut"], { cwd: R.d, encoding: "utf8", env: genv });
+    check("a stale embedded copy lets the bulk loss through (the hole the refresh closes)", cc.status === 0, cc.stderr.slice(0, 200));
+    let rr = refreshHook.run({ cwd: R.d, hook_event_name: "SessionStart" });
+    check("SessionStart refresh: a stale stub and stale copies are rewritten", rr.length === 1 && rr[0].refreshed === true && install(R.d, { check: true }).ok && existsSync(join(R.hooks, "ledger-hook-run.mjs")) && /bulkLoss/.test(readFileSync(join(R.hooks, "check-ledger.mjs"), "utf8")), JSON.stringify(rr));
+    writeFileSync(lf, text(blocks(10, () => true))); spawnSync("git", ["add", "tasks.md"], { cwd: R.d }); spawnSync("git", ["commit", "-m", "ledger back"], { cwd: R.d, env: genv });
+    writeFileSync(lf, text(blocks(2, () => true))); spawnSync("git", ["add", "tasks.md"], { cwd: R.d });
+    setInstalled("0.0.1");
+    cc = spawnSync("git", ["commit", "-m", "gut again"], { cwd: R.d, encoding: "utf8", env: genv });
+    check("after the refresh the same bulk loss is refused", cc.status !== 0 && /loses 8 open tasks/.test(cc.stderr), cc.stderr.slice(0, 200));
+    writeFileSync(R.hook, oldStub); rmSync(join(R.hooks, "ledger-hook-run.mjs"));
+    cc = spawnSync("git", ["commit", "-m", "gut via old stub"], { cwd: R.d, encoding: "utf8", env: genv });
+    check("an OLD stub with a refreshed embedded copy keeps working and refuses the bulk loss", cc.status !== 0 && /loses 8 open tasks/.test(cc.stderr), cc.stderr.slice(0, 200));
+    rr = refreshHook.run({ cwd: R.d });
+    check("SessionStart refresh: a second run after a repair has nothing to do", rr[0].refreshed === true && refreshHook.run({ cwd: R.d })[0].refreshed === false, JSON.stringify(rr));
+    writeFileSync(recFile, JSON.stringify({ root: join(base, "gone"), version: "99.0.0" })); writeFileSync(join(R.hooks, "check-ledger.mjs"), "// written by a newer plugin\n");
+    rr = refreshHook.run({ cwd: R.d });
+    check("SessionStart refresh: copies written by a NEWER plugin are left alone", rr[0].refreshed === false && /newer plugin/.test(rr[0].skipped ?? "") && readFileSync(join(R.hooks, "check-ledger.mjs"), "utf8") === "// written by a newer plugin\n", JSON.stringify(rr));
+    const bare = mkRepo("no-hook");
+    rr = refreshHook.run({ cwd: bare.d });
+    check("SessionStart refresh: a repo without the ledger hook is left untouched (nothing installed)", rr[0].refreshed === false && untouched(bare), JSON.stringify(rr));
+    const elsewhere = mkRepo("hook-elsewhere"); install(elsewhere.d); elsewhere.g("config", "core.hooksPath", ".husky"); writeFileSync(join(elsewhere.hooks, "check-ledger.mjs"), "// stale\n");
+    rr = refreshHook.run({ cwd: elsewhere.d });
+    check("SessionStart refresh: never takes over a core.hooksPath that points elsewhere", rr[0].refreshed === false && readFileSync(join(elsewhere.hooks, "check-ledger.mjs"), "utf8") === "// stale\n", JSON.stringify(rr));
+    // the project's intent repo (desk.json) is refreshed from a session started in the project
+    const irepo = mkRepo("stay-intent"); install(irepo.d); writeFileSync(join(irepo.hooks, "check-ledger.mjs"), "// stale\n");
+    const projR = mkRepo("stay-proj"); mkdirSync(join(projR.d, ".maplelens")); writeFileSync(join(projR.d, ".maplelens", "desk.json"), JSON.stringify({ intentRepo: irepo.d }));
+    mkdirSync(join(projR.d, "sub"));
+    rr = refreshHook.run({ cwd: join(projR.d, "sub") });
+    check("SessionStart refresh: the project's intent repo hook is refreshed from a session in the project", rr.length === 2 && rr[1].refreshed === true && install(irepo.d, { check: true }).ok && untouched(projR), JSON.stringify(rr));
+    writeFileSync(join(irepo.hooks, "check-ledger.mjs"), "// stale\n");
+    rr = refreshHook.run({ cwd: projR.d }, { deadline: Date.now() - 1 });
+    check("SessionStart refresh: past the time budget it does nothing", rr.every((x) => /time budget/.test(x.skipped ?? "")) && readFileSync(join(irepo.hooks, "check-ledger.mjs"), "utf8") === "// stale\n", JSON.stringify(rr));
+    check("SessionStart refresh: a subagent's event is ignored", refreshHook.run({ cwd: projR.d, agent_id: "a1" }).length === 0);
+    rr = refreshHook.run({ cwd: projR.d }, { refreshFn: () => { throw new Error("boom"); } });
+    check("SessionStart refresh: a failing repo is skipped, never thrown", rr.every((x) => /boom/.test(x.skipped ?? "")), JSON.stringify(rr));
+    const HOOKFILE = join(HERE, "..", "..", "hooks", "ledger-hook-refresh.mjs");
+    let hp = node([HOOKFILE], { input: JSON.stringify({ cwd: projR.d, hook_event_name: "SessionStart" }) });
+    check("SessionStart hook process: refreshes, prints nothing, exits 0", hp.status === 0 && hp.stdout === "" && install(irepo.d, { check: true }).ok, hp.stderr);
+    hp = node([HOOKFILE], { input: "not json" });
+    check("SessionStart hook process: bad input fails open with one stderr line", hp.status === 0 && hp.stdout === "" && hp.stderr.trim().split("\n").length === 1 && /failing open/.test(hp.stderr), hp.stderr);
+
+    // task.mjs add goes through the allocator, which applies the same rule
+    const { allocateAndInsert } = await import("./next-task-id.mjs");
+    const ad = join(base, "alloc"); mkdirSync(ad); spawnSync("git", ["init", "-q"], { cwd: ad });
+    const af = join(ad, "tasks.md"); writeFileSync(af, text(blocks(10, () => true)));
+    const aenv = { ...process.env, MAPLE_ID_STORE_DIR: join(base, "ids-alloc"), MAPLE_ID_SHARED: "0" };
+    let msg = "";
+    try { await allocateAndInsert({ kind: "task", section: "Inbox", title: "Gutting add", body: "Body text.", paths: { tasks: af }, env: aenv, root: ad, prepareTasks: () => "# Tasks\n\n## Inbox\n\n" }); } catch (e) { msg = e.message; }
+    check("task add path (allocateAndInsert): an insert that would drop the open tasks is refused, nothing written", /bulk-loss rule/.test(msg) && /loses \d+ open tasks/.test(msg) && readFileSync(af, "utf8") === text(blocks(10, () => true)), msg.slice(0, 200));
+    const id = await allocateAndInsert({ kind: "task", section: "Inbox", title: "Normal add", body: "Body text.", paths: { tasks: af }, env: aenv, root: ad });
+    check("task add path (allocateAndInsert): a normal insert still works", /^#T\d+$/.test(id) && taskStates(readFileSync(af, "utf8")).size === 11, id);
+  }
 } finally { rmSync(base, { recursive: true, force: true }); }
 if (failed) { console.error(`${failed} assertion(s) FAILED`); process.exit(1); }
 console.log("check-ledger: all assertions passed.");

@@ -56,6 +56,7 @@ import { open as fsOpen, stat as fsStat, unlink as fsUnlink, readFile as fsReadF
 import { resolve } from "node:path";
 import { resolveDocsConfig, defaultRoot } from "./lib/config.mjs";
 import { resolveStoreDir, lockPath as sharedLockPath, nextGlobalId, writeCounter } from "./lib/id-store.mjs";
+import { bulkLoss } from "./check-ledger.mjs";
 
 export const MAX_ENTRY_CHARS = 600; // matches check-docs-drift.mjs (ERROR over 600)
 
@@ -228,6 +229,7 @@ export async function allocateAndInsert({ kind, section, title, body, paths, env
   await acquireLock(lock, lockOpts);
   try {
     let text = existsSync(file) ? await fsReadFile(file, "utf8") : "";
+    const onDisk = existsSync(file) ? text : null;
     if (kind === "task" && prepareTasks) text = prepareTasks(text); // under the lock: a created section cannot race a parallel add
     const localMax = kind === "session" ? nextSessionNum(text) - 1 : kind === "decision" ? nextDecisionNum(text) - 1 : nextTaskNum(text) - 1;
     const num = await nextGlobalId(kind, root, { storeDir, localMax });
@@ -249,7 +251,11 @@ export async function allocateAndInsert({ kind, section, title, body, paths, env
 
     const entryLine = formatTaskEntry(num, title, body);
     validateEntry({ kind: "task", block: entryLine, title, body, section, tasksTxt: text });
-    await fsWriteFile(file, insertTaskEntry(text, section, entryLine), "utf8");
+    // Bulk-loss rule (check-ledger.mjs): an insert never removes a task, so this only fires on a bug; refuse before anything is written.
+    const nextText = insertTaskEntry(text, section, entryLine);
+    const loss = bulkLoss(onDisk, nextText, file);
+    if (loss.error) throw new AllocError(`refused (ledger bulk-loss rule), nothing written: ${loss.error}`);
+    await fsWriteFile(file, nextText, "utf8");
     await writeCounter(storeDir, kind, num);
     return `#T${num}`;
   } finally {

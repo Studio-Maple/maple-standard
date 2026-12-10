@@ -6,7 +6,7 @@ tags: [ledger, tasks, hooks, enforcement]
 timestamp: 2026-12-10
 audience: agents and the owner writing or backfilling tasks.md
 authoritative_for: [the ledger flow rule syntax, the validator, its three enforcement points, the bulk-loss rule for open tasks]
-code: [plugin/scripts/docs/check-ledger.mjs, plugin/scripts/docs/task.mjs, plugin/scripts/docs/install-ledger-hook.mjs, plugin/hooks/guards/ledger-guard.mjs, plugin/scripts/docs/lib/intent.mjs, plugin/scripts/docs/check-ledger.test.mjs, plugin/scripts/docs/check-ledger-owner-wait.test.mjs, plugin/scripts/docs/lib/task-blocks.mjs, plugin/scripts/docs/lib/close-evidence.mjs, plugin/scripts/docs/close-evidence.test.mjs]
+code: [plugin/scripts/docs/check-ledger.mjs, plugin/scripts/docs/task.mjs, plugin/scripts/docs/install-ledger-hook.mjs, plugin/scripts/docs/ledger-hook-run.mjs, plugin/hooks/ledger-hook-refresh.mjs, plugin/scripts/docs/next-task-id.mjs, plugin/hooks/guards/ledger-guard.mjs, plugin/scripts/docs/lib/intent.mjs, plugin/scripts/docs/check-ledger.test.mjs, plugin/scripts/docs/check-ledger-owner-wait.test.mjs, plugin/scripts/docs/lib/task-blocks.mjs, plugin/scripts/docs/lib/close-evidence.mjs, plugin/scripts/docs/close-evidence.test.mjs]
 ---
 # Ledger flow rule
 
@@ -92,18 +92,26 @@ One change to a `tasks.md` may not make open tasks disappear in bulk. Enforced i
 - **1 to 3 lost open tasks: allowed, with a warning line** naming the ids.
 - **Wholesale rewrite: refused.** The new version drops more than half of all task entries, at least 20, and at least one of the dropped entries was open.
 - **Never a loss:** closing or cancelling tasks (any number); removing closed and cancelled entries (the sweep, any size); moving entries, changing headings, retitling; adding tasks.
-- **Not checked:** a brand-new file, a renamed file (no old version at that path), a file whose old version has fewer than 4 tasks.
+- **Not checked:** a brand-new file, a file whose old version has fewer than 4 tasks.
+- **Deleted and renamed files (pre-commit).** A deleted `tasks.md` is compared as "new version = empty", so every open task in it is lost. A renamed one (git rename detection, old or new name `tasks.md`) is compared with its old path's HEAD content: a pure rename passes, a rename that also drops tasks does not. A rename that changes most of the file is seen by git as a delete plus a new file, and the delete is refused. Copies are not paired (a copy is a new file).
 - **No override flag.** A real bulk cleanup is done by closing or cancelling the tasks, which is recorded, and sweeping the closed entries in a later change. `check-ledger.mjs --warn` and `hooks.ledgerGuard: warn` do not relax it (`hooks.ledgerGuard: off` turns the whole guard off).
 
 | point | old version | new version |
 |---|---|---|
 | pre-commit (`check-ledger.mjs --staged`) | `HEAD:<path>` | the staged file |
 | `ledger-guard` (Write / Edit / MultiEdit) | the file on disk | the content the call would produce |
-| `task.mjs` (every write of `set` / `done` / `title`) | the file on disk | the text it is about to write |
+| `task.mjs` (every write of `set` / `done` / `title`; `add` through `allocateAndInsert` in `next-task-id.mjs`) | the file on disk | the text it is about to write |
 
-`task.mjs` never removes an entry, so its check only fires on a bug. Deleting a `tasks.md` outright is not covered by this rule.
+`task.mjs` never removes an entry, so its check only fires on a bug.
 
-**Installed hooks need a re-run.** The pre-commit hook runs its own copy of `check-ledger.mjs`. After a plugin update that changes the checker, run `node plugin/scripts/docs/install-ledger-hook.mjs <repo>` once in each intent repo; `--check` exits 1 while the copy is out of date. Nothing refreshes the copy automatically.
+### How an installed hook stays current
+
+The pre-commit hook keeps a copy of `check-ledger.mjs` in `<git common dir>/maple-hooks/`. Two mechanisms stop it from staying on an old rule set after a plugin update:
+
+1. **The stub runs the newest checker it can find.** It calls `maple-hooks/ledger-hook-run.mjs` (a small launcher the installer copies), which picks, in order: the newest installed plugin copy listed in `<config dir>/plugins/installed_plugins.json` (`CLAUDE_CONFIG_DIR`, else `~/.claude`) when its version is newer than the one recorded at install time; else the plugin copy recorded at install time (`maple-hooks/ledger-plugin.json`: plugin root and version); else an installed copy of the same version; else the embedded copy. A plugin copy older than the recorded version is never used. A chosen copy that does not parse falls back to the embedded one with one stderr line. `MAPLE_LEDGER_HOOK_TRACE=1` prints which copy ran.
+2. **SessionStart refreshes a stale install.** `plugin/hooks/ledger-hook-refresh.mjs` (registered on SessionStart, 3 second budget, fails open with one stderr line) looks at the session's repo and the project's intent repo. Where the ledger stub is installed and `core.hooksPath` points at it, a stub or copy that differs from this plugin's is rewritten. It never installs a hook where there is none, never takes over a `core.hooksPath` elsewhere, and leaves copies written by a newer plugin alone. It is skipped in desk runs (`MAPLE_DESK_RUN=1`).
+
+A stub from before this (it runs the embedded copy directly) keeps working unchanged; the SessionStart refresh replaces it and its copy the first time a session starts in that repo or in a project that names it as its intent repo. An intent repo that no session ever starts in or points at still needs `node plugin/scripts/docs/install-ledger-hook.mjs <repo>` once.
 
 ## Use
 

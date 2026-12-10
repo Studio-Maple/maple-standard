@@ -19,7 +19,8 @@
  *     --json      machine-readable result
  *     --today D   override today's date (tests)
  *   node check-ledger.mjs --staged [--repo <dir>]          pre-commit: every staged tasks.md vs its HEAD version; fails only on NEW violations,
- *                                                          and on a bulk loss of open tasks (which --warn does not relax)
+ *                                                          and on a bulk loss of open tasks (which --warn does not relax). A deleted
+ *                                                          tasks.md counts as emptied; a renamed one is compared with its old path.
  *   --help, -h   print usage, exit 0. An unknown flag: usage, exit 2. Never read as a file path; nothing is read or written.
  */
 import { execFileSync } from "node:child_process";
@@ -194,18 +195,37 @@ export function bulkLoss(before, after, label = "the tasks ledger") {
 
 function git(args, cwd) { return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }); }
 
-/** Pre-commit: compare each staged tasks.md with HEAD. A new or renamed file (no HEAD version at its path) is not checked for bulk loss. @returns {{ file:string, violations: object[], loss?: string, warning?: string }[]} */
+const isTasks = (f) => basename(f).toLowerCase() === "tasks.md";
+/** Staged changes with rename detection: { st: "A"|"M"|"D"|"R"|..., file, from? } (`from` = the old path of a rename). */
+export function stagedEntries(top) {
+  const parts = git(["diff", "--cached", "--name-status", "-M", "-z"], top).split("\0"), out = [];
+  for (let i = 0; i < parts.length && parts[i]; ) {
+    const st = parts[i++][0];
+    if (st === "R" || st === "C") out.push({ st, from: parts[i++], file: parts[i++] }); else out.push({ st, file: parts[i++] });
+  }
+  return out;
+}
+
+/**
+ * Pre-commit: compare each staged tasks.md with HEAD. A brand-new file has nothing to lose. A DELETED tasks.md is compared as
+ * "after = empty" (every open task in it is lost). A RENAMED file (old or new name tasks.md) is compared with its old path's
+ * HEAD content, so a pure rename passes and a rename that also guts the file does not.
+ * @returns {{ file:string, violations: object[], loss?: string, warning?: string }[]}
+ */
 export function checkStaged(repo, today = todayLocal()) {
   const top = git(["rev-parse", "--show-toplevel"], repo).trim();
-  const files = git(["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"], top).split("\0").filter((f) => f && basename(f).toLowerCase() === "tasks.md");
+  const show = (spec) => { try { return git(["show", spec], top); } catch { return null; } };
   const out = [];
-  for (const f of files) {
-    const after = git(["show", `:${f}`], top);
-    let before = null;
-    try { before = git(["show", `HEAD:${f}`], top); } catch { /* new file: everything is new */ }
-    const v = newViolations(before ?? "", after, today);
-    const loss = bulkLoss(before, after, f);
-    if (v.length || loss.error || loss.warning) out.push({ file: f, violations: v, ...(loss.error ? { loss: loss.error } : {}), ...(loss.warning ? { warning: loss.warning } : {}) });
+  for (const e of stagedEntries(top)) {
+    const renamed = e.st === "R", deleted = e.st === "D", from = renamed ? e.from : e.file;
+    if (!isTasks(e.file) && !(renamed && isTasks(from))) continue;
+    const after = deleted ? "" : show(`:${e.file}`);
+    if (after === null) continue; // unmerged or unreadable index entry: git itself stops that commit
+    const before = show(`HEAD:${from}`); // null: a new file, everything in it is new
+    const v = deleted || !isTasks(e.file) ? [] : newViolations(before ?? "", after, today);
+    const label = deleted ? `${e.file} (deleted)` : renamed ? `${e.file} (renamed from ${from})` : e.file;
+    const loss = bulkLoss(before, after, label);
+    if (v.length || loss.error || loss.warning) out.push({ file: e.file, violations: v, ...(loss.error ? { loss: loss.error } : {}), ...(loss.warning ? { warning: loss.warning } : {}) });
   }
   return out;
 }

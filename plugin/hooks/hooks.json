@@ -128,6 +128,15 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/run-latest.mjs\" hooks/ledger-hook-refresh.mjs",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "SessionEnd": [

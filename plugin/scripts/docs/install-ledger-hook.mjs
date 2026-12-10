@@ -9,6 +9,11 @@
  * its HEAD version and the commit is REFUSED when it adds a violation. Pre-existing violations never block a commit.
  * A missing node or missing checker refuses (fail closed). A pre-existing .git/hooks/pre-commit keeps running first.
  *
+ * Staying current: the stub runs the checker through ledger-hook-run.mjs (also copied next to it), which prefers the newest
+ * installed plugin copy of check-ledger.mjs over the embedded one (see that file), and ledger-plugin.json records the plugin
+ * root and version that installed. The SessionStart hook hooks/ledger-hook-refresh.mjs calls refresh() below, which rewrites
+ * a stale stub and stale copies of an EXISTING install. A stub from before this (no launcher) keeps working as it is.
+ *
  *   node install-ledger-hook.mjs [repo ...]   install / repair (idempotent; default: the current repo)
  *   node install-ledger-hook.mjs --check [repo ...]   exit 1 unless installed and current
  *   --force   take over a core.hooksPath that points somewhere else (its pre-commit, if any, is chained, not lost)
@@ -22,10 +27,15 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { RECORD, newer } from "./ledger-hook-run.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CHECKER = join(HERE, "check-ledger.mjs");
-const git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+const CHECKER = join(HERE, "check-ledger.mjs"), RUNNER = join(HERE, "ledger-hook-run.mjs");
+const PLUGIN_ROOT = resolve(HERE, "..", "..");
+const readJson = (f) => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
+/** This plugin's version ("" when unreadable). */
+export const ownVersion = () => String(readJson(join(PLUGIN_ROOT, ".claude-plugin", "plugin.json"))?.version ?? "");
+const git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
 
 const MARK = "# maple-ledger-hook:";
 const CHAIN = "# maple-ledger-chain: ";
@@ -51,7 +61,12 @@ if [ ! -f "$checker" ]; then
   echo "maple-hooks: $checker is missing - refusing the commit. Re-run install-ledger-hook.mjs." >&2
   exit 1
 fi
-node "$checker" --staged --repo "$top" || exit 1
+runner="${common}/maple-hooks/ledger-hook-run.mjs"
+if [ -f "$runner" ]; then
+  node "$runner" --staged --repo "$top" || exit 1
+else
+  node "$checker" --staged --repo "$top" || exit 1
+fi
 `;
 }
 
@@ -67,7 +82,7 @@ export function install(repo, { check = false, force = false } = {}) {
   try { configured = git(repo, "config", "--get", "core.hooksPath").replace(/\\/g, "/"); } catch { /* unset */ }
   if (configured && configured !== dir && !force) return { ok: false, problems: [`core.hooksPath is already "${configured}"; use --force to replace it (its pre-commit, if any, is chained)`] };
   if (configured !== dir) problems.push(`core.hooksPath is "${configured || "(unset)"}", expected ${dir}`);
-  const hook = join(dir, "pre-commit"), prevFile = join(dir, "pre-commit.prev"), copy = join(dir, "check-ledger.mjs");
+  const hook = join(dir, "pre-commit"), prevFile = join(dir, "pre-commit.prev"), copy = join(dir, "check-ledger.mjs"), runner = join(dir, "ledger-hook-run.mjs");
   const existing = read(hook);
   let chain = "", moveForeign = false;
   if (isOwn(existing)) chain = chainOf(existing);
@@ -86,14 +101,36 @@ export function install(repo, { check = false, force = false } = {}) {
   }
   if (!moveForeign && (existing === null || existing !== stub(common, chain))) problems.push(`${hook} is missing or out of date`);
   if (!existsSync(copy) || readFileSync(copy, "utf8") !== readFileSync(CHECKER, "utf8")) problems.push(`${copy} is missing or out of date`);
+  if (!existsSync(runner) || readFileSync(runner, "utf8") !== readFileSync(RUNNER, "utf8")) problems.push(`${runner} is missing or out of date`);
   if (check || problems.length === 0) return { ok: problems.length === 0, problems };
   mkdirSync(dir, { recursive: true });
   if (moveForeign) { renameSync(hook, prevFile); chmodSync(prevFile, 0o755); }
   writeFileSync(hook, stub(common, chain), "utf8");
   chmodSync(hook, 0o755);
   copyFileSync(CHECKER, copy);
+  copyFileSync(RUNNER, runner);
+  writeFileSync(join(dir, RECORD), `${JSON.stringify({ root: PLUGIN_ROOT.replace(/\\/g, "/"), version: ownVersion() }, null, 2)}\n`, "utf8");
   execFileSync("git", ["config", "core.hooksPath", dir], { cwd: repo });
   return { ok: true, problems: [], installed: dir, chained: chain || undefined };
+}
+
+/**
+ * Repair an EXISTING install whose stub or copies differ from this plugin's (the SessionStart path). Never installs where there
+ * is no ledger stub, never takes over a core.hooksPath elsewhere, never replaces copies written by a NEWER plugin version.
+ * @returns {{ ok:boolean, refreshed:boolean, skipped?:string, problems?:string[] }}
+ */
+export function refresh(repo, { version = ownVersion() } = {}) {
+  const common = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").replace(/\\/g, "/");
+  const dir = `${common}/maple-hooks`;
+  if (!isOwn(read(join(dir, "pre-commit")))) return { ok: true, refreshed: false, skipped: "no ledger hook installed" };
+  let configured = "";
+  try { configured = git(repo, "config", "--get", "core.hooksPath").replace(/\\/g, "/"); } catch { /* unset */ }
+  if (configured !== dir) return { ok: true, refreshed: false, skipped: "core.hooksPath does not point at the ledger hook" };
+  const rec = readJson(join(dir, RECORD));
+  if (rec?.version && newer(rec.version, version)) return { ok: true, refreshed: false, skipped: `installed by a newer plugin (${rec.version})` };
+  if (install(repo, { check: true }).ok) return { ok: true, refreshed: false };
+  const res = install(repo);
+  return res.ok ? { ok: true, refreshed: true } : { ok: false, refreshed: false, problems: res.problems };
 }
 
 const USAGE = `usage: node install-ledger-hook.mjs [--check] [--force] [repo ...]

@@ -142,11 +142,12 @@ try {
     assert.match(cmds("SessionEnd")[0], /hooks\/heartbeat\.mjs/);
     assert.match(cmds("SessionEnd")[1], /tickets[.]mjs/); // session tickets: unbind
     for (const ev of ["SessionStart", "UserPromptSubmit"]) {
-      assert.equal(cmds(ev).length, 4); // SessionStart: tickets health; UserPromptSubmit: tickets heartbeat (D097) // + the chapter trigger (per prompt / per session, never per tool call)
+      assert.equal(cmds(ev).length, ev === "SessionStart" ? 5 : 4); // SessionStart also refreshes a stale ledger pre-commit hook (last) // SessionStart: tickets health; UserPromptSubmit: tickets heartbeat (D097) // + the chapter trigger (per prompt / per session, never per tool call)
       assert.match(cmds(ev)[0], /hooks\/reminder-delivery\.mjs/);
       assert.match(cmds(ev)[1], /hooks\/heartbeat\.mjs/);
       assert.match(cmds(ev)[2], /hooks\/chapter-trigger\.mjs/); // chapter-end (D092)
       assert.match(cmds(ev)[3], /tickets[.]mjs/); // session tickets: desk health + bind hint / heartbeat
+      if (ev === "SessionStart") assert.match(cmds(ev)[4], /hooks\/ledger-hook-refresh\.mjs/);
     }
     assert.deepEqual(cmds("PreCompact").length, 1); // the checkpoint hook (D092)
     assert.deepEqual(Object.keys(h).sort(), ["PostToolUse", "PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "SubagentStop", "UserPromptSubmit"]);
