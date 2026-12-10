@@ -5,6 +5,10 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-10
+
+Plugin v0.39.0: the pre-deploy gate runs its cheap blockers first.
+
 - **Pre-deploy gate: blockers first (#T32).** The cheap blocking scanners (`gitleaks` over tree + all refs, `suppression-audit`, `actionlint`, `shellcheck`, `hadolint`, or any check with `phase: "blockers"`) now run as phase 1; a blocking finding there (after severity floor, decisions, allowlist) stops a stamping run before any long scanner starts (report `stage: "blockers"`, exit 1, no stamp). A clean run still runs every check and stamps as before; the report gains `phases`. New `run.mjs blockers [--live]`: preflight + phase 1 only, not the gate (no stamp, no report, no machine lock). The live scan now stops before ZAP on a blocking exposure-probe or exception-file finding (`outcome: "blockers-first"`). `phase` is excluded from the stamp config hash. Phases in `plugin/scripts/predeploy/phases.mjs`; tests in `phases.test.mjs`.
 
 ## [0.38.1] - 2026-12-10
