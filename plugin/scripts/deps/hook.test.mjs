@@ -53,7 +53,7 @@ try {
   check("other file names are ignored", r.status === 0);
 
   r = runHook(GUARD, null, "garbage");
-  check("garbage stdin never blocks", r.status === 0 && r.stderr === "");
+  check("garbage stdin never blocks, and says so on stderr (#T27)", r.status === 0 && /payload did not parse/.test(r.stderr) && !/BLOCKED/.test(r.stderr));
 
   // exception list
   writeFileSync(join(root, "maple.config.json"), JSON.stringify({ security: { controls: { packageAdd: "off", necessity: "off" } }, deps: { exceptions: [{ name: "react", range: "^17.0.0", decision: "D070", why: "legacy renderer needs react 17" }] } }));
