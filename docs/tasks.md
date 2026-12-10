@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T55 — Owner command walkthroughs as structured steps.** Owner request: commands he must run reach him as a walkthrough the board renders, not prose. task.mjs --step and /ticket wait --owner accept structured steps (label, command, in, expect, warn) in the shape the board reads. Enforced by code: an owner wait whose text holds a command line outside a step is refused, and so is a step holding a secret-looking value (name the credential target). Tests for both refusals.
+  planned: 2026-12-15
+  by: plugin CEO
+
 - [ ] **#T54 — Guards: a pure read naming a deploy or approval script passes.** The deploy and migration guards refuse read-only commands whose text names a deploy script or the approval script (cat, grep, sed -n, head, git log/diff/show on it). Match only a segment that executes the script; a reader segment with no output redirect passes. Running, editing, copying or piping the script into an interpreter stays refused. Allow fixtures for each read form and deny fixtures for each run form.
   planned: 2026-12-14
   by: plugin CEO
