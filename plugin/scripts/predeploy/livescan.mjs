@@ -40,6 +40,7 @@ import { beginRun, finishRun, fmtGB, preflight } from "./runs.mjs";
 import { checkTargets } from "./targetcheck.mjs";
 import { dockerPull, dockerImagePresent, dockerUsable, nativePath } from "./tools.mjs";
 import { liveExposure, probePlan } from "./exposure-live.mjs";
+import { liveHeaders } from "./headers-live.mjs";
 import { scrubSecrets, scrubUri } from "./scrub.mjs";
 import { waitForReady } from "./readiness.mjs";
 
@@ -208,8 +209,8 @@ export function judgeLive(findings, { root, pd, ls, ranChecks }) {
 /**
  * The cheap half of the live scan on its own (`run.mjs blockers --live`, #T32): target reachability, then the anonymous
  * exposure probes, judged as above. NO ZAP, NO Docker, and NO live-scan record is written, so it can never clear deploy debt
- * (only a full scan that ran ZAP does). Note: missing-security-header findings come from ZAP's passive rules, which are part
- * of the long run and are NOT covered here; the probes catch leaked headers/banners/stack traces and the login-graph budget.
+ * (only a full scan that ran ZAP does). Missing-security-header findings come from ZAP's passive rules (the long run); only the
+ * certain ones are pre-checked here (headers-live.mjs: 10035 HSTS not set), under ZAP's own finding identity. ZAP stays the authority.
  */
 export async function livePreflight({ root, pd, probe, fetchImpl }) {
   const ls = pd.liveScan;
@@ -223,9 +224,11 @@ export async function livePreflight({ root, pd, probe, fetchImpl }) {
   }
   const exposure = await liveExposure(pd, ls, { sha: headSha(root), ledger: pd.exposure?.optOut?.live ? ledgerDecisionIds(root) : null, ...(fetchImpl ? { fetchImpl } : {}) });
   lines.push(...exposure.notes.map((n) => "  " + n));
-  const j = judgeLive(exposure.findings, { root, pd, ls, ranChecks: [] });
+  const headers = await liveHeaders(ls, fetchImpl ? { fetchImpl } : {});
+  lines.push(...headers.notes.map((n) => "  " + n));
+  const j = judgeLive([...exposure.findings, ...headers.findings], { root, pd, ls, ranChecks: [] });
   for (const f of j.all.slice(0, 300)) lines.push(`  [${f.check}] ${f.id} ${f.location || ""} - ${String(f.message).split("\n")[0].slice(0, 160)}`);
-  lines.push("  live: the ZAP scan (including its passive header rules) was NOT run; no live-scan record was written.");
+  lines.push("  live: the ZAP scan (including its other passive header rules) was NOT run; no live-scan record was written.");
   return { ok: j.all.length === 0, findings: j.all, lines };
 }
 
@@ -264,7 +267,9 @@ export async function main(argv) {
   }
 }
 
-async function scan({ args, root, pd, ls, runDir, runName }) {
+/** `args.probe` / `args.fetchImpl` / `args.docker` ({usable, imagePresent, run}) are test seams; production passes none. */
+export async function scan({ args, root, pd, ls, runDir, runName }) {
+  const dk = args.docker || {};
   const logFile = join(stateDir(root), "live-scans", `${runName}.zap.log`);
   const { plan, envNames } = buildPlan(ls);
   writeFileSync(join(runDir, "plan.yaml"), JSON.stringify(plan, null, 2));
@@ -276,9 +281,9 @@ async function scan({ args, root, pd, ls, runDir, runName }) {
 
   const missing = envNames.filter((e) => !credentialExists(e.ref));
   if (missing.length) { console.error("missing credential(s): " + missing.map((m) => m.ref).join(", ") + " — store them via the credential-manager skill"); return 2; }
-  if (!dockerUsable().ok) { console.error("Docker daemon not reachable — ZAP runs in Docker"); return 2; }
+  if (!(dk.usable || dockerUsable)().ok) { console.error("Docker daemon not reachable — ZAP runs in Docker"); return 2; }
   const image = ls.image || "ghcr.io/zaproxy/zaproxy:stable";
-  if (!dockerImagePresent(image) && !(args.pull || process.env.PREDEPLOY_PULL === "1" ? dockerPull(image) : false)) { console.error(`ZAP image ${image} missing — re-run with --pull`); return 2; }
+  if (!(dk.imagePresent || dockerImagePresent)(image) &&!(args.pull || process.env.PREDEPLOY_PULL === "1" ? dockerPull(image) : false)) { console.error(`ZAP image ${image} missing — re-run with --pull`); return 2; }
 
   const sha = headSha(root);
   const coversSeq = readLedger(root).reduce((m, e) => Math.max(m, e.seq || 0), 0);
@@ -293,15 +298,18 @@ async function scan({ args, root, pd, ls, runDir, runName }) {
   const dargs = dockerArgs({ runDirNative: nativePath(runDir), image, ls, envNames });
   console.log(`live scan: ${ls.targets.length} target(s), FULL ACTIVE policy (strength High / threshold Low); excluded call-origination routes: ${(ls.callOriginationExcludes || []).length}`);
   // Stack-exposure probes (anonymous, D072) run BEFORE the active scan, so a WAF reacting to ZAP cannot mask them.
-  const exposure = await liveExposure(pd, ls, { sha, ledger: pd.exposure?.optOut?.live ? ledgerDecisionIds(root) : null });
+  const exposure = await liveExposure(pd, ls, { sha, ledger: pd.exposure?.optOut?.live ? ledgerDecisionIds(root) : null, ...(args.fetchImpl ? { fetchImpl: args.fetchImpl } : {}) });
   for (const n of exposure.notes) console.log(n);
+  // Header check (#T33): the certain passive header findings ZAP would raise (headers-live.mjs), under ZAP's own finding identity.
+  const headers = await liveHeaders(ls, args.fetchImpl ? { fetchImpl: args.fetchImpl } : {});
+  for (const n of headers.notes) console.log(n);
   const timeoutMs = (ls.targets.length * (ls.maxDurationMin || 60) + 90) * 60000;
   // Blockers first (#T32): the exposure probes and the exception-file verdicts take seconds; a blocking one stops the run BEFORE the
   // long ZAP scan, and is recorded as a failed scan (deploy debt stays). Judged with ranChecks [] so nothing is called stale.
-  const early = judgeLive(exposure.findings, { root, pd, ls, ranChecks: [] });
+  const early = judgeLive([...exposure.findings, ...headers.findings], { root, pd, ls, ranChecks: [] });
   const stopEarly = early.all.length > 0;
   if (stopEarly) console.log(`live scan: ${early.all.length} blocking finding(s) from the quick checks (exposure probes, exception files) - ZAP NOT started; fix these first`);
-  const r = stopEarly ? { status: 0, stdout: "", stderr: "" } : spawnSync("docker", dargs, { env, encoding: "utf8", timeout: timeoutMs, maxBuffer: 512 * 1024 * 1024 });
+  const r = stopEarly ? { status: 0, stdout: "", stderr: "" } : (dk.run || spawnSync)("docker", dargs, { env, encoding: "utf8", timeout: timeoutMs, maxBuffer: 512 * 1024 * 1024 });
   const log = (r.stdout || "") + (r.stderr || "");
   // The container log is the evidence for a failed scan; keep its tail with the live-scan records (the run workspace is deleted).
   mkdirSync(dirname(logFile), { recursive: true });
@@ -309,7 +317,8 @@ async function scan({ args, root, pd, ls, runDir, runName }) {
   const secretValues = envNames.map((e) => env[e.env]);
   writeFileSync(logFile, scrubSecrets(log.length > 262144 ? "[... truncated ...]" + String.fromCharCode(10) + log.slice(-262144) : log, secretValues));
   const reportFile = join(runDir, "zap-report.json");
-  const findings = [...authRejections(log, ls, envNames), ...exposure.findings];
+  // Header findings are carried into the record only when ZAP was skipped; on a clean pass ZAP (the authority) reports its own.
+  const findings = [...authRejections(log, ls, envNames), ...exposure.findings, ...(stopEarly ? headers.findings : [])];
   if (findings.length) console.error(`\nLIVE SCAN AUTH FAILURE — ${findings.length} authenticated target(s) were NOT authenticated:\n` + findings.map((f) => `  ${f.id}: ${f.message}`).join("\n") + "\n");
   const preflightAborted = r.status === PREFLIGHT_EXIT;
   if (preflightAborted && !findings.length) findings.push({ check: "live-scan", id: "auth-preflight-failed", severity: "high", message: `auth preflight aborted the scan (see ${logFile})`, location: "" });

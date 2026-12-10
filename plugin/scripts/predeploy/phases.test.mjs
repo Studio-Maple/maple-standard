@@ -202,7 +202,7 @@ await t("`--live` is only a blockers option: `preflight --live` is refused; `blo
 
 const LIVE = { targets: [{ id: "app", url: "https://app.example.com/" }], callOriginationExcludes: [], noCallOriginationRoutes: true, guards: { noRealCustomerCredentials: true, noPstnCalls: true } };
 const upProbe = async () => ({ status: 200, headers: {}, body: "<html>ok</html>" });
-const fetchWith = (headers) => async () => new Response("ok", { status: 200, headers: { "content-type": "text/html", ...headers } });
+const fetchWith = (headers) => async () => new Response("ok", { status: 200, headers: { "content-type": "text/html", "strict-transport-security": "max-age=31536000", ...headers } });
 
 await t("livePreflight: reachability + anonymous exposure probes only; leaked header fails, clean passes, down target fails, and it NEVER writes a live-scan record", async () => {
   commit(cfgOf([mark("blk", { phase: "blockers" })], { liveScan: LIVE }));
