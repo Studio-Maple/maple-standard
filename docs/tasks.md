@@ -15,9 +15,11 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
-- [ ] **#T31 — Machine-wide gate lock: one gate or land at a time across all repos.** The land queue is per repo, so gates of different apps overlap and overload the machine (traced 2026-12-09). Add a machine-wide lock taken by the gate runner and the predeploy gate: a lock dir under the user's home with holder pid, repo and start time; stale when the pid is dead; re-entrant so land -> gate does not deadlock; slots configurable (default 1); waits with a progress line. Publish the protocol so a desk's land runner can take it too.
+- [x] **#T31 — Machine-wide gate lock: one gate or land at a time across all repos.** The land queue is per repo, so gates of different apps overlap and overload the machine (traced 2026-12-09). Add a machine-wide lock taken by the gate runner and the predeploy gate; stale when the holder pid is dead; re-entrant so land -> gate does not deadlock; slots configurable (default 1). Protocol in docs/quality.md so a desk's land runner can take it too.
   planned: 2026-12-11
   by: plugin CEO
+  landed: 8700ae748a
+  status: done
 
 - [x] **#T30 — drive.mjs may write .maple/proof and a .gitignore outside the git top level.** plugin/scripts/drive/drive.mjs line ~59 appends to join(root, '.gitignore'). If root can be a sub-folder (as happened with the jev decision log), it dirties the checkout. Check how root is resolved, pin it to the git top level like jev/log.mjs logHome, add a test. Also the reason drive proof once landed in a worktree's .maple (see #T25).
   planned: 2026-12-11
