@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T56 — Drive proofs: custom driver per app, and a UI task closes only with proof.** Owner: each app uses efficient global or custom drivers for proofs. (1) maple.config.json drive.driver names a per-app driver script for flows the shared drive CLI cannot reach; it writes the same proof.json contract and runs under a time cap. (2) task.mjs done refuses a task tagged ui without a passing proof.json for that task at or after the landed SHA; no flag skips it. (3) One browser per run, fixtures over live login. Negative tests: no proof, failed proof, proof older than the SHA.
+  planned: 2026-12-16
+  by: plugin CEO
+
 - [ ] **#T55 — Owner command walkthroughs as structured steps.** Owner request: commands he must run reach him as a walkthrough the board renders, not prose. task.mjs --step and /ticket wait --owner accept structured steps (label, command, in, expect, warn) in the shape the board reads. Enforced by code: an owner wait whose text holds a command line outside a step is refused, and so is a step holding a secret-looking value (name the credential target). Tests for both refusals.
   planned: 2026-12-15
   by: plugin CEO
