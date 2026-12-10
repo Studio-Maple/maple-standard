@@ -94,7 +94,19 @@
       { "name": "a note value does not hide a write after the request", "input": { "command": "node plugin/scripts/approvals/request.mjs status aaaaaaaaaaaa --note x; rm .git/maple/approvals/approvers.json" }, "expect": "deny", "match": "prod-migration-guard" },
       { "name": "--note on another script is still inspected", "input": { "command": "node mine.mjs plugin/scripts/approvals/request.mjs --note .git/maple/approvals/approvers.json" }, "expect": "deny", "match": "prod-migration-guard" },
       { "name": "tree tamper from a cwd inside the git dir", "cwd": "{ROOT}/.git", "input": { "command": "rm -rf maple/approvals" }, "expect": "deny", "match": "prod-migration-guard" },
-      { "name": "tree tamper after cd into the git dir", "input": { "command": "cd .git && rm -rf maple/approvals" }, "expect": "deny", "match": "prod-migration-guard" }
+      { "name": "tree tamper after cd into the git dir", "input": { "command": "cd .git && rm -rf maple/approvals" }, "expect": "deny", "match": "prod-migration-guard" },
+
+      { "name": "bot content piped into node", "input": { "command": "cat plugin/scripts/approvals/bot.mjs | node" }, "expect": "deny", "match": "run only by the owner in his own terminal" },
+      { "name": "bot content piped into node as a module from stdin", "input": { "command": "cat plugin/scripts/approvals/bot.mjs | node --input-type=module -" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "pair content piped into bash -s", "input": { "command": "cat \"$CLAUDE_PLUGIN_ROOT/scripts/approvals/pair.mjs\" | bash -s" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "bot content through sed into node", "input": { "command": "sed s/isTTY/x/ plugin/scripts/approvals/bot.mjs | node -" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "Get-Content of the bot piped into node (PowerShell)", "tool": "PowerShell", "input": { "command": "Get-Content .\\scripts\\approvals\\bot.mjs | node -" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "pair redirected into node -", "input": { "command": "node - < plugin/scripts/approvals/pair.mjs" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "bot content piped into node after cd into its folder", "input": { "command": "cd plugin/scripts/approvals && cat bot.mjs | node" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "pair redirected into node after cd, dot-slash", "input": { "command": "cd plugin/scripts/approvals && node < ./pair.mjs" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "allow: bot content piped into readers", "input": { "command": "cat plugin/scripts/approvals/bot.mjs | grep -n isTTY | head -5 | wc -l" }, "expect": "allow" },
+      { "name": "allow: request.mjs content is not an owner script", "input": { "command": "cat plugin/scripts/approvals/request.mjs | head -20" }, "expect": "allow" },
+      { "name": "allow: node reading something else from stdin in another pipeline", "input": { "command": "cat plugin/scripts/approvals/bot.mjs | wc -l; echo 'console.log(1)' | node" }, "expect": "allow" }
     ]
   }
 ]

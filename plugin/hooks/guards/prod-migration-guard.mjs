@@ -74,7 +74,6 @@ export function isReader(seg, gitSubs = GIT_NONWRITE) {
   const a = seg.args.map((w) => w.text);
   // readers that have a writing form: read-only unless that form is used
   if (seg.verb === "find") return !a.some((t) => /^-(delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/.test(t));
-  if (seg.verb === "jq") return true;
   if (seg.verb === "sort") return !a.some((t) => /^(-[a-zA-Z]*o|--output)/.test(t));
   if (seg.verb === "awk" || seg.verb === "gawk") return !a.some((t) => /^-[fi]$|^--(file|include)|inplace|[>|]|system\s*\(/.test(t));
   if (seg.verb === "node") return a.length >= 2 && (a[0] === "--check" || a[0] === "-c") && a.slice(1).every((t) => !t.startsWith("-")); // syntax check only
@@ -117,6 +116,13 @@ function withoutRequestText(seg, words) {
   return out;
 }
 
+/** The segment with a bare `bot.mjs` / `pair.mjs` word read against its earlier `cd`, so a path rule sees the folder. */
+function cdJoined(seg) {
+  if (!seg.cd) return seg;
+  const join1 = (w) => (/^(?:\.[\\/]+)*(?:bot|pair)\.mjs$/i.test(w.text) ? { ...w, text: `${seg.cd}/${w.text}` } : w);
+  return { ...seg, words: seg.words.map(join1), args: seg.args.map(join1) };
+}
+
 /** `node <...maple-secret.mjs> exists <Target>`: prints true or false, never the value. */
 const isSecretExists = (seg) =>
   seg.verb === "node" && seg.words.length === 4 && SECRET_SCRIPT_RE.test(seg.args[0].text) && seg.args[1].text === "exists" && !seg.words.some((w) => w.redir || w.sub);
@@ -132,6 +138,8 @@ function protectedTouch(ctx) {
   }
   // the script's CONTENT fed to an interpreter runs it as surely as naming it (`cat approve-prod-migration.mjs | node`, `node < approve-prod-migration.mjs`)
   if (interpreterFed(ctx.segments(), (t) => SCRIPT_RE.test(t))) return deniedScript();
+  // same for the Telegram approver scripts (`cat approvals/bot.mjs | node`, `node < approvals/pair.mjs`, also after a `cd` into their folder)
+  if (interpreterFed(ctx.segments().map(cdJoined), (t) => OWNER_SCRIPT_RE.test(t))) return deniedOwnerScript();
   for (const seg of ctx.segments()) {
     const dataOnly = isDataOnly(seg);
     const words = dataOnly ? seg.words.filter((w) => w.redir) : withoutRequestText(seg, inspectableArgs(seg, { includeRedir: true }));
