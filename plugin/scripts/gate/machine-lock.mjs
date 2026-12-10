@@ -7,7 +7,7 @@
  *   home      <os.homedir()>/.maple/gate-lock/        (override: env MAPLE_GATE_LOCK_DIR)
  *   slots     slot-0 .. slot-(N-1), each taken with an atomic mkdir
  *   holder    <slot>/holder.json = { pid, childPid?, repo, label, startedAt, host }
- *   N         env MAPLE_GATE_SLOTS, else <home>/.maple/machine.json key `gateSlots`, else 1
+ *   N         env MAPLE_GATE_LOCK_SLOTS, else <home>/.maple/machine.json key `gateLockSlots`, else 1
  *   stale     the holder's pid (and childPid, when the wrapper recorded one) is not alive, or the slot has no
  *             holder.json and is older than 30 s. A LIVE holder is never robbed, however old its slot.
  *   re-entry  a run that holds a slot exports MAPLE_GATE_LOCK_HELD=<slot path>; a nested acquire that sees it (and
@@ -42,13 +42,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export const lockDir = (env = process.env) => env.MAPLE_GATE_LOCK_DIR || join(homedir(), ".maple", "gate-lock");
 
-/** N slots: env MAPLE_GATE_SLOTS, else ~/.maple/machine.json gateSlots, else 1 (anything below 1 or not a number is 1). */
+/** N slots: env MAPLE_GATE_LOCK_SLOTS, else ~/.maple/machine.json gateLockSlots, else 1 (anything below 1 or not a number is 1). */
 export function slotCount(env = process.env) {
   const ok = (v) => { const n = Number(v); return Number.isInteger(n) && n >= 1 ? n : null; };
-  const fromEnv = ok(env.MAPLE_GATE_SLOTS);
+  const fromEnv = ok(env.MAPLE_GATE_LOCK_SLOTS);
   if (fromEnv) return fromEnv;
   try {
-    const fromFile = ok(JSON.parse(readFileSync(join(homedir(), ".maple", "machine.json"), "utf8")).gateSlots);
+    const fromFile = ok(JSON.parse(readFileSync(join(homedir(), ".maple", "machine.json"), "utf8")).gateLockSlots);
     if (fromFile) return fromFile;
   } catch { /* no machine.json */ }
   return 1;

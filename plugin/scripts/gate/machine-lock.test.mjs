@@ -67,8 +67,8 @@ await t("1 slot: two wrappers run strictly one after the other", async () => {
 
 await t("2 slots: two wrappers overlap", async () => {
   const f = fresh();
-  const a = gated(f, f.home, "a", { MAPLE_GATE_SLOTS: "2" });
-  const b = gated(f, f.home, "b", { MAPLE_GATE_SLOTS: "2" });
+  const a = gated(f, f.home, "a", { MAPLE_GATE_LOCK_SLOTS: "2" });
+  const b = gated(f, f.home, "b", { MAPLE_GATE_LOCK_SLOTS: "2" });
   await waitFor(() => has(f, "a.started") && has(f, "b.started"), "both to run at once");
   assert.ok(!has(f, "a.ended") && !has(f, "b.ended"));
   go(f, "a"); go(f, "b");
@@ -122,7 +122,7 @@ await t("nested acquire under MAPLE_GATE_LOCK_HELD takes no second slot (no dead
   const nested = await acquire({ env: baseEnv(g.home, { MAPLE_GATE_LOCK_HELD: join(g.home, "slot-0") }), log() {} });
   assert.equal(nested.held, "nested");
   assert.ok(!existsSync(join(g.home, "slot-1")));
-  const stale = baseEnv(g.home, { MAPLE_GATE_LOCK_HELD: join(g.home, "slot-9"), MAPLE_GATE_SLOTS: "2" });
+  const stale = baseEnv(g.home, { MAPLE_GATE_LOCK_HELD: join(g.home, "slot-9"), MAPLE_GATE_LOCK_SLOTS: "2" });
   const real = await acquire({ env: stale, log() {}, handleSignals: false });
   assert.equal(real.held, "slot", "a stale HELD variable (no live holder behind it) does not grant re-entry");
   real.release();
@@ -182,17 +182,17 @@ await t("MAPLE_GATE_LOCK=off warns loudly and still runs the command, without to
   assert.match(r.err(), /DISABLED \(MAPLE_GATE_LOCK=off\).*recorded debt/);
 });
 
-await t("slot count: env, then machine.json gateSlots, then 1; describeSlots names the holder", () => {
-  assert.equal(slotCount({ MAPLE_GATE_SLOTS: "3" }), 3);
-  for (const bad of ["0", "-1", "x", "1.5"]) assert.equal(slotCount({ MAPLE_GATE_SLOTS: bad, HOME: root }) >= 1, true);
+await t("slot count: env, then machine.json gateLockSlots, then 1; describeSlots names the holder", () => {
+  assert.equal(slotCount({ MAPLE_GATE_LOCK_SLOTS: "3" }), 3);
+  for (const bad of ["0", "-1", "x", "1.5"]) assert.equal(slotCount({ MAPLE_GATE_LOCK_SLOTS: bad, HOME: root }) >= 1, true);
   const home = join(root, "fakehome");
   mkdirSync(join(home, ".maple"), { recursive: true });
-  writeFileSync(join(home, ".maple", "machine.json"), JSON.stringify({ gateSlots: 4 }));
+  writeFileSync(join(home, ".maple", "machine.json"), JSON.stringify({ gateLockSlots: 4 }));
   const probe = (env) => spawnSync(process.execPath, ["--input-type=module", "-e", `import{slotCount}from${JSON.stringify("file:///" + LOCK.replace(/\\/g, "/"))};console.log(slotCount())`], { env: { ...process.env, HOME: home, USERPROFILE: home, ...env }, encoding: "utf8" }).stdout.trim();
-  assert.equal(probe({ MAPLE_GATE_SLOTS: "" }), "4");
-  assert.equal(probe({ MAPLE_GATE_SLOTS: "2" }), "2");
+  assert.equal(probe({ MAPLE_GATE_LOCK_SLOTS: "" }), "4");
+  assert.equal(probe({ MAPLE_GATE_LOCK_SLOTS: "2" }), "2");
   rmSync(join(home, ".maple", "machine.json"));
-  assert.equal(probe({ MAPLE_GATE_SLOTS: "" }), "1");
+  assert.equal(probe({ MAPLE_GATE_LOCK_SLOTS: "" }), "1");
   const f = fresh();
   plantHolder(f.home, 0, { pid: process.pid, repo: "/r/x", label: "lbl" });
   assert.match(describeSlots(f.home, 2).join("\n"), /slot-0: held - repo \/r\/x, lbl, \d+ min[\s\S]*slot-1: free/);

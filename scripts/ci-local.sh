@@ -75,19 +75,10 @@ if [ -z "$PLUGIN_DIR" ]; then
 fi
 GATE_CLI="$PLUGIN_DIR/scripts/gate/gate-cli.mjs"
 
-# #T31 machine-wide gate lock: ONE gate at a time across ALL repos on this machine (docs/quality.md). Every tier, every
-# caller (pre-push, /wt-land, pnpm ci:*, the heavy run) comes through here, so this is the one place it is taken. The
-# script re-runs itself under the lock wrapper; MAPLE_GATE_LOCK_HELD (set by the wrapper, or by a caller that already
-# holds a slot, e.g. heavy-run.mjs) makes the inner run skip this. stdin passes through (the pre-push hook feeds the
-# pushed refs on it). MAPLE_GATE_LOCK=off = unlocked with a loud warning (the wrapper prints it).
+# #T31 machine-wide gate lock: ONE gate at a time across ALL repos on this machine (docs/quality.md). Taken once per
+# run, right after pp_prepare below (the re-exec point): every tier and every caller (pre-push, /wt-land, pnpm ci:*, the
+# heavy run) comes through here. MAPLE_GATE_LOCK=off = unlocked with a loud warning (the wrapper prints it).
 MACHINE_LOCK="$PLUGIN_DIR/scripts/gate/machine-lock.mjs"
-if [ -z "${MAPLE_GATE_LOCK_HELD:-}" ] && { [ "$TIER" = fast ] || [ "$TIER" = gate ] || [ "$TIER" = heavy ]; }; then
-  if [ -f "$MACHINE_LOCK" ]; then
-    exec node "$MACHINE_LOCK" run --label "ci-local $TIER" -- bash "$ROOT_DIR/scripts/${_self##*/}" "$@"
-  else
-    echo "!! machine-wide gate lock not found ($MACHINE_LOCK): running without it (update the maple-standard plugin)" >&2
-  fi
-fi
 
 # Shared inputs: a change here can alter the verdict of EVERY check, so the gate runs everything.
 # Configs that affect ONE tool (knip, depcruise, gitleaks) are not here: they escalate only their own step.
@@ -468,6 +459,23 @@ if [ -n "${MAPLE_GATE_SKIP:-}" ] || [ "${SKIP_LIVE_GATE:-}" = "1" ]; then
 fi
 
 pp_prepare "$TIER"
+
+# Take the machine-wide lock by re-running this script under the wrapper (MAPLE_GATE_LOCK_HELD, set by the wrapper or by
+# a caller that already holds a slot such as heavy-run.mjs, makes the inner run skip this). Nothing is held yet, so the
+# exec is clean. A `gate` whose tree already has a pass stamp (pp_stamp_covers, the same check the gate itself uses
+# below) needs no slot: it only prints "already passed" - it must not queue behind another repo. The pushed refs
+# pp_prepare consumed from stdin are handed on again so the inner run derives the same push range.
+if [ -z "${MAPLE_GATE_LOCK_HELD:-}" ] && { [ "$TIER" = fast ] || [ "$TIER" = gate ] || [ "$TIER" = heavy ]; }; then
+  if [ ! -f "$MACHINE_LOCK" ]; then
+    echo "!! machine-wide gate lock not found ($MACHINE_LOCK): running without it (update the maple-standard plugin)" >&2
+  elif [ "$TIER" = gate ] && pp_stamp_covers gate; then
+    echo "machine-gate-lock: tree already passed the gate - no slot needed"
+  elif [ -n "${PP_REFS_TEXT:-}" ]; then
+    exec node "$MACHINE_LOCK" run --label "ci-local $TIER" -- bash "$ROOT_DIR/scripts/${_self##*/}" "$@" <<<"$PP_REFS_TEXT"
+  else
+    exec node "$MACHINE_LOCK" run --label "ci-local $TIER" -- bash "$ROOT_DIR/scripts/${_self##*/}" "$@"
+  fi
+fi
 
 # `gate` only: a tree that already passed the gate is not re-run.
 if [ "$TIER" = "gate" ]; then

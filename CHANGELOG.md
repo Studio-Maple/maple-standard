@@ -5,7 +5,7 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
-- **Machine-wide gate lock (#T31).** One gate at a time across all repos on the machine (default 1 slot; `MAPLE_GATE_SLOTS` / `~/.maple/machine.json` `gateSlots`): `plugin/scripts/gate/machine-lock.mjs` (module + `run -- <cmd>` CLI) takes `~/.maple/gate-lock/slot-N` with a `holder.json`, steals slots whose holder is dead, is re-entrant via `MAPLE_GATE_LOCK_HELD`, prints who holds the slot while waiting, and honours `MAPLE_GATE_LOCK_WAIT_SECONDS` / `MAPLE_GATE_LOCK=off`. Taken by `scripts/ci-local.sh`, the predeploy gate and the scheduled heavy run. Protocol in `docs/quality.md`.
+- **Machine-wide gate lock (#T31).** One gate at a time across all repos on the machine (default 1 slot; `MAPLE_GATE_LOCK_SLOTS` / `~/.maple/machine.json` `gateLockSlots`): `plugin/scripts/gate/machine-lock.mjs` (module + `run -- <cmd>` CLI) takes `~/.maple/gate-lock/slot-N` with a `holder.json`, steals slots whose holder is dead, is re-entrant via `MAPLE_GATE_LOCK_HELD`, prints who holds the slot while waiting, and honours `MAPLE_GATE_LOCK_WAIT_SECONDS` / `MAPLE_GATE_LOCK=off`. Taken by `scripts/ci-local.sh`, the predeploy gate and the scheduled heavy run. A gate on a tree that already has a pass stamp skips the lock. Protocol in `docs/quality.md`.
 
 ## [0.37.2] - 2026-12-10
 
