@@ -815,6 +815,34 @@ try {
     assert.equal(x.code, 2, "prefix counts toward the 1000 character limit");
   });
 
+  await t("wait: /ticket log with a text starting WAITING: (case-sensitive, after trimming) is exactly /ticket wait; an empty reason is exit 2; lowercase is a plain log", async () => {
+    const r = repo(CFG);
+    const sid = "wt10";
+    await cli(r, sid, "T5");
+    const before = desk.log.length;
+    let x = await cli(r, sid, "log", "WAITING:");
+    assert.equal(x.code, 2);
+    assert.match(x.stderr, /wait needs what you wait on/);
+    x = await cli(r, sid, "log", "  WAITING:    ");
+    assert.equal(x.code, 2);
+    assert.equal(desk.log.length, before, "nothing posted for an empty reason");
+    assert.equal(cacheOf(r.root, sid).waiting ?? null, null);
+    x = await cli(r, sid, "log", "  WAITING: the owner to answer  ");
+    assert.equal(x.code, 0, x.stderr);
+    assert.equal(x.stdout.trim(), "waiting on #T5: the owner to answer");
+    assert.deepEqual(desk.log.at(-1), { task_ref: "#T5", text: "WAITING: the owner to answer" });
+    assert.equal(cacheOf(r.root, sid).waiting.on, "the owner to answer");
+    const kinds = eventsOf(r.root).map((e) => e.kind);
+    assert.ok(kinds.includes("wait") && !kinds.includes("log"), "event kind is wait, not log");
+    x = await cli(r, sid, "wait", "the owner to answer");
+    assert.equal(x.stdout.trim(), "waiting on #T5: the owner to answer", "same output line as /ticket wait");
+    x = await cli(r, sid, "log", "waiting: lowercase is a plain log");
+    assert.equal(x.code, 0, x.stderr);
+    assert.match(x.stdout, /^logged on/);
+    assert.equal(cacheOf(r.root, sid).waiting, null);
+    assert.ok(eventsOf(r.root).some((e) => e.kind === "log"));
+  });
+
   await t("wait: no open ticket is the same 409 as log (cache cleared, exit 1); slow and down behave like log", async () => {
     const r = repo(CFG);
     let x = await cli(r, "wt2", "wait", "a build");

@@ -13,4 +13,4 @@ Run exactly one command, passing the arguments through unchanged (none = show th
 `node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/tickets/cli.mjs $ARGUMENTS --session "${CLAUDE_SESSION_ID}"`
 
 Say what it printed in one line. If it exits non-zero, show the error and stop. Take a new ticket each time you move to
-a different task, and log what you did (`/ticket log "..."`) before you finish. When you can only wait (on the owner, a build, another session), say on what with `/ticket wait "<on what>"`: the desk then sends no idle notices for it until your next `/ticket log`. An owner wait still needs the board task's why/ask.
+a different task, and log what you did (`/ticket log "..."`) before you finish. When you can only wait (on the owner, a build, another session), say on what with `/ticket wait "<on what>"`: the desk then sends no idle notices for it until your next `/ticket log` (`/ticket log "WAITING: <on what>"` does the same). An owner wait still needs the board task's why/ask.

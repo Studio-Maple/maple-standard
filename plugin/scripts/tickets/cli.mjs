@@ -60,8 +60,11 @@ export function main(argv, { env = process.env, now = new Date(), call: rawCall 
   const waitNote = (c) => (c.waiting ? `; waiting on: ${c.waiting.on} (since ${c.waiting.since})` : "");
 
   const [first = "show", ...args] = rest;
-  const cmd = first.toLowerCase();
   const text = args.join(" ").trim();
+  // The desk's own notices say `/ticket log "WAITING: <on what>"`: a log whose trimmed text starts with the wait prefix IS a wait (case-sensitive).
+  const asWait = first.toLowerCase() === "log" && text.startsWith(WAITING_PREFIX.trim());
+  const cmd = asWait ? "wait" : first.toLowerCase();
+  const waitText = asWait ? text.slice(WAITING_PREFIX.trim().length).trim() : text;
 
   // The hooks read the desk state the session-start check cached. When that check failed (down, or just slow) refresh it here,
   // so one working /ticket call repairs the session: the guard, the owner-question mirror and the app key all follow the cache.
@@ -113,18 +116,18 @@ export function main(argv, { env = process.env, now = new Date(), call: rawCall 
   }
   if (cmd === "wait") {
     // A wait is a log entry whose text starts "WAITING:": the desk reads the latest entry, so the next non-WAITING log ends it (no endpoint of its own).
-    if (!text) return out(2, `wait needs what you wait on. ${USAGE}`);
-    if (WAITING_PREFIX.length + text.length > 1000) return out(2, "wait text is limited to 1000 characters including the WAITING: prefix");
-    const r = dc("POST", "/v1/tickets/log", { session_id: sessionId, text: WAITING_PREFIX + text }, { timeoutMs: 3000, env });
+    if (!waitText) return out(2, `wait needs what you wait on. ${USAGE}`);
+    if (WAITING_PREFIX.length + waitText.length > 1000) return out(2, "wait text is limited to 1000 characters including the WAITING: prefix");
+    const r = dc("POST", "/v1/tickets/log", { session_id: sessionId, text: WAITING_PREFIX + waitText }, { timeoutMs: 3000, env });
     if (r.kind === "http" && r.status === 409 && r.body?.error === "no_active_ticket") {
       save({ ticket: null });
       return out(1, 'no open ticket on the desk: bind first with /ticket T### or /ticket new "title"');
     }
     if (r.kind !== "ok") return asError(r);
-    save({ writesSinceLog: 0, lastLogAt: now.toISOString(), lastNudgeAt: null, waiting: { since: now.toISOString(), on: text } });
+    save({ writesSinceLog: 0, lastLogAt: now.toISOString(), lastNudgeAt: null, waiting: { since: now.toISOString(), on: waitText } });
     const ref = r.body?.entry?.task_ref ?? cache.ticket?.task_ref ?? null;
     ev("wait", { task_ref: ref });
-    return out(0, `waiting on ${ref ?? "the open ticket"}: ${text}`);
+    return out(0, `waiting on ${ref ?? "the open ticket"}: ${waitText}`);
   }
   if (cmd === "new") {
     if (!text) return out(2, `new needs a title. ${USAGE}`);
