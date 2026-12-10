@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T52 — task close: evidence SHA from another repo.** task.mjs done --landed checks the SHA only in the app's own repo, so a task whose work landed in another repo closes with --no-evidence. Add --repo <path>: the SHA is verified as reachable from that repo's target branch and recorded with the repo name. Negative tests: SHA absent from that repo, unmerged SHA, path that is not a git repo.
+  planned: 2026-12-15
+  by: plugin CEO
+
 - [ ] **#T51 — Gate: watchdog on a silent step.** A consuming project's land hung 44 minutes in one shell test while holding the machine lock. A gate step with no output for a configurable time (default 10 minutes) is killed with its process tree, the run fails naming the step and its last lines, and the lock is released. A lock holder also has a maximum hold time (default 60 minutes): past it the holder is killed and the slot freed. Tests for each.
   planned: 2026-12-14
   by: plugin CEO
