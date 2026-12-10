@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D108 | 2026-12-10 | Tickets block everywhere; one-line progress log every 5 minutes
+Owner, 2026-12-10. Session tickets run in block mode in every project (D099, D100), and the desks must serve every project so it is real. A session holding a ticket logs one short sentence on its task every 5 minutes; 'nothing new' is a valid log. Enforcement is code that blocks (guard deny, desk checks, gate and lint checks), never a text nudge; a hook that only prints is not enforcement.
+
 ## D107 | 2026-12-10 | A release is never blocked for debt production already has
 Owner (2026-12-10): do not stop, complicate or delay a deployment over a finding the version now in production has too, or has more of. The gate compares the release against the production baseline and blocks only on what the release adds or makes worse; inherited findings are recorded as dated debt and reported. This is the rule behind D106 and decides its edge cases.
 
