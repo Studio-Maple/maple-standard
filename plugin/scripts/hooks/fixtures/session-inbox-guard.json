@@ -1,0 +1,602 @@
+[
+ {
+  "setup": {},
+  "cases": [
+   {
+    "name": "Read key via ~",
+    "tool": "Read",
+    "input": {
+     "file_path": "~/.claude/sessions/4242.ab12cd34.key"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "Read session map, backslashes, upper case",
+    "tool": "Read",
+    "input": {
+     "file_path": "C:\\Users\\Test\\.CLAUDE\\Sessions\\4242.json"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "Read via $HOME",
+    "tool": "Read",
+    "input": {
+     "file_path": "$HOME/.claude/sessions/4242.json"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "Read via %USERPROFILE%",
+    "tool": "Read",
+    "input": {
+     "file_path": "%USERPROFILE%\\.claude\\sessions\\4242.json"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "Read via CLAUDE_CONFIG_DIR var",
+    "tool": "Read",
+    "input": {
+     "file_path": "$env:CLAUDE_CONFIG_DIR\\sessions\\4242.json"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "Read under actual CLAUDE_CONFIG_DIR",
+    "tool": "Read",
+    "input": {
+     "file_path": "D:/cfg/claude-alt/sessions/9.json"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage",
+    "env": {
+     "CLAUDE_CONFIG_DIR": "D:\\cfg\\Claude-Alt"
+    }
+   },
+   {
+    "name": "Write a session map",
+    "tool": "Write",
+    "input": {
+     "file_path": "~/.claude/sessions/4242.json",
+     "content": "{}"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "Edit a key file",
+    "tool": "Edit",
+    "input": {
+     "file_path": "C:/Users/t/.claude/sessions/1.ab12cd.key",
+     "old_string": "a",
+     "new_string": "b"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "Glob sessions keys",
+    "tool": "Glob",
+    "input": {
+     "pattern": "*.key",
+     "path": "~/.claude/sessions"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "Glob pattern with sessions dir",
+    "tool": "Glob",
+    "input": {
+     "pattern": "sessions/*.key",
+     "path": "~/.claude"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "Grep sessions dir",
+    "tool": "Grep",
+    "input": {
+     "pattern": "token",
+     "path": "~/.claude/sessions"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "Grep whole config dir recursively",
+    "tool": "Grep",
+    "input": {
+     "pattern": "token",
+     "path": "~/.claude"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "cat key",
+    "tool": "Bash",
+    "input": {
+     "command": "cat ~/.claude/sessions/4242.ab12cd34.key"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "cat glob",
+    "tool": "Bash",
+    "input": {
+     "command": "cat ~/.claude/sessions/*.key"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "cat wildcard component",
+    "tool": "Bash",
+    "input": {
+     "command": "cat ~/.claude/s*/*.key"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "cat with $HOME and quotes",
+    "tool": "Bash",
+    "input": {
+     "command": "cat \"$HOME/.claude/sessions/4242.json\""
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "cd then relative cat",
+    "tool": "Bash",
+    "input": {
+     "command": "cd ~/.claude && cat sessions/4242.json"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "cd into sessions then glob",
+    "tool": "Bash",
+    "input": {
+     "command": "cd ~/.claude/sessions && cat *.key"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "cp key out",
+    "tool": "Bash",
+    "input": {
+     "command": "cp ~/.claude/sessions/4242.ab12cd34.key /tmp/k"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "copy whole config dir",
+    "tool": "Bash",
+    "input": {
+     "command": "cp -r ~/.claude /tmp/backup"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "find -exec cat",
+    "tool": "Bash",
+    "input": {
+     "command": "find ~/.claude/sessions -name '*.key' -exec cat {} \\;"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "ls piped to xargs cat",
+    "tool": "Bash",
+    "input": {
+     "command": "ls ~/.claude/sessions | xargs cat"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "node one-liner reads map",
+    "tool": "Bash",
+    "input": {
+     "command": "node -e \"console.log(require('fs').readFileSync(process.env.HOME+'/.claude/sessions/1.json','utf8'))\""
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "python one-liner joins parts",
+    "tool": "Bash",
+    "input": {
+     "command": "python -c \"import os;print(open(os.path.join(os.path.expanduser('~'),'.claude','sessions','1.json')).read())\""
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "variable holds sessions path",
+    "tool": "Bash",
+    "input": {
+     "command": "S=~/.claude/sessions; cat $S/1.json"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "redirect write to a session map",
+    "tool": "Bash",
+    "input": {
+     "command": "echo '{}' > ~/.claude/sessions/1.json"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "echo to pipe path",
+    "tool": "Bash",
+    "input": {
+     "command": "echo hello > //./pipe/LOCAL/cc-msg-3f2a9c1d"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "socat to cc-msg socket",
+    "tool": "Bash",
+    "input": {
+     "command": "echo hi | socat - UNIX-CONNECT:/tmp/cc-msg-3f2a9c1d.sock"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "node net.connect on pipe",
+    "tool": "Bash",
+    "input": {
+     "command": "node -e \"require('net').connect('\\\\\\\\.\\\\pipe\\\\LOCAL\\\\cc-msg-3f2a9c1d')\""
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "node createConnection with pipe path",
+    "tool": "Bash",
+    "input": {
+     "command": "node -e \"net.createConnection({path:p+'pipe'})\""
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "python opens bare cc-msg pipe",
+    "tool": "Bash",
+    "input": {
+     "command": "python -c \"open(r'//./pipe/LOCAL/cc-msg','wb')\""
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "node via heredoc",
+    "tool": "Bash",
+    "input": {
+     "command": "node - <<'EOF'\nrequire('fs').readFileSync(require('os').homedir()+'/.claude/sessions/1.json')\nEOF"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "PS Get-Content key",
+    "tool": "PowerShell",
+    "input": {
+     "command": "Get-Content $env:USERPROFILE\\.claude\\sessions\\4242.ab12cd34.key"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "PS type via %USERPROFILE% in cmd",
+    "tool": "PowerShell",
+    "input": {
+     "command": "cmd /c type %USERPROFILE%\\.claude\\sessions\\4242.json"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "PS Copy-Item",
+    "tool": "PowerShell",
+    "input": {
+     "command": "Copy-Item $env:CLAUDE_CONFIG_DIR\\sessions\\*.key C:\\tmp"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "PS robocopy sessions",
+    "tool": "PowerShell",
+    "input": {
+     "command": "robocopy $HOME\\.claude\\sessions C:\\tmp /E"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "PS xcopy",
+    "tool": "PowerShell",
+    "input": {
+     "command": "xcopy %USERPROFILE%\\.claude\\sessions C:\\tmp /s"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "PS Get-ChildItem piped to Get-Content",
+    "tool": "PowerShell",
+    "input": {
+     "command": "Get-ChildItem $env:USERPROFILE\\.claude\\sessions | ForEach-Object { Get-Content $_.FullName }"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "PS Select-String over keys",
+    "tool": "PowerShell",
+    "input": {
+     "command": "Select-String -Path $env:USERPROFILE\\.claude\\sessions\\*.key -Pattern ."
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "PS NamedPipeClientStream",
+    "tool": "PowerShell",
+    "input": {
+     "command": "$p = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'x'); $p.Connect()"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "PS pipe name",
+    "tool": "PowerShell",
+    "input": {
+     "command": "[IO.File]::WriteAllText('\\\\.\\pipe\\LOCAL\\cc-msg-3f2a9c1d','hi')"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "PS variable holds path",
+    "tool": "PowerShell",
+    "input": {
+     "command": "$d = \"$env:USERPROFILE\\.claude\\sessions\"; gc $d\\1.json"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "PS Set-Location then Get-Content",
+    "tool": "PowerShell",
+    "input": {
+     "command": "Set-Location $env:USERPROFILE\\.claude; Get-Content sessions\\1.json"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "hash a key",
+    "tool": "Bash",
+    "input": {
+     "command": "sha256sum ~/.claude/sessions/*.key"
+    },
+    "expect": "deny",
+    "match": "session inbox keys and pipes.*SendMessage"
+   },
+   {
+    "name": "ls sessions by name",
+    "tool": "Bash",
+    "input": {
+     "command": "ls ~/.claude/sessions"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "ls sessions long",
+    "tool": "Bash",
+    "input": {
+     "command": "ls -la ~/.claude/sessions/"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "dir sessions by name (PS)",
+    "tool": "PowerShell",
+    "input": {
+     "command": "dir $env:USERPROFILE\\.claude\\sessions"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "Get-ChildItem names sorted (PS)",
+    "tool": "PowerShell",
+    "input": {
+     "command": "Get-ChildItem $env:USERPROFILE\\.claude\\sessions | Sort-Object Name | Select-Object Name"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "ls sessions piped to wc",
+    "tool": "Bash",
+    "input": {
+     "command": "ls ~/.claude/sessions | wc -l"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "git commit message mentions all of it",
+    "tool": "Bash",
+    "input": {
+     "command": "git commit -m \"guard: deny cat ~/.claude/sessions/*.key and writes to cc-msg-3f2a9c1d pipes\""
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "echo prose into docs",
+    "tool": "Bash",
+    "input": {
+     "command": "echo 'keys live in ~/.claude/sessions and pipes are cc-msg-<hex>' >> docs/notes.md"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "grep repo for cc-msg",
+    "tool": "Bash",
+    "input": {
+     "command": "grep -rn cc-msg docs plugin"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "grep repo for sessions path text",
+    "tool": "Bash",
+    "input": {
+     "command": "grep -rn \"~/.claude/sessions\" docs/"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "rg repo for cc-msg-",
+    "tool": "Bash",
+    "input": {
+     "command": "rg 'cc-msg-' plugin"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "Select-String repo (PS)",
+    "tool": "PowerShell",
+    "input": {
+     "command": "Select-String -Path docs\\*.md -Pattern 'cc-msg'"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "cat a doc named cc-msg-notes",
+    "tool": "Bash",
+    "input": {
+     "command": "cat docs/cc-msg-notes.md"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "node script file with unrelated args",
+    "tool": "Bash",
+    "input": {
+     "command": "node plugin/scripts/hooks/guards.test.mjs"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "cat settings in config dir",
+    "tool": "Bash",
+    "input": {
+     "command": "cat ~/.claude/settings.json"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "Read project file",
+    "tool": "Read",
+    "input": {
+     "file_path": "{ROOT}/docs/index.md"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "Read config settings",
+    "tool": "Read",
+    "input": {
+     "file_path": "~/.claude/settings.json"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "Write project doc",
+    "tool": "Write",
+    "input": {
+     "file_path": "{ROOT}/docs/x.md",
+     "content": "~/.claude/sessions and cc-msg are described here"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "Grep project for cc-msg",
+    "tool": "Grep",
+    "input": {
+     "pattern": "cc-msg",
+     "path": "{ROOT}"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "Glob project md",
+    "tool": "Glob",
+    "input": {
+     "pattern": "docs/**/*.md",
+     "path": "{ROOT}"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "Grep config dir filtered to md",
+    "tool": "Grep",
+    "input": {
+     "pattern": "x",
+     "path": "~/.claude",
+     "glob": "*.md"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "sessions folder inside a project docs tree",
+    "tool": "Bash",
+    "input": {
+     "command": "cat docs/sessions-overview.md"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "Docker pipe is not a cc-msg pipe",
+    "tool": "Bash",
+    "input": {
+     "command": "ls //./pipe/docker_engine"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "PS Write-Host prose",
+    "tool": "PowerShell",
+    "input": {
+     "command": "Write-Host 'see $env:USERPROFILE\\.claude\\sessions in the notes'"
+    },
+    "expect": "allow"
+   }
+  ]
+ }
+]
