@@ -268,12 +268,21 @@ fi
 # rmdir only: it refuses a non-empty dir and one still in use, so this can never
 # delete data or follow a link. Registered worktrees are skipped.
 if [ -d "$MAPLE_WT_ROOT" ]; then
-  registered="$(git worktree list --porcelain 2>/dev/null)"
+  # Compare as plain bash strings, lowercased. NOT `grep -iF`: on Windows Git Bash that
+  # combination aborts (exit 134, "Aborted") on every call, whatever the input.
+  registered="$(git worktree list --porcelain 2>/dev/null | tr -d '' | tr 'A-Z' 'a-z')"
+  registered=$'
+'"$registered"$'
+'
   for d in "$MAPLE_WT_ROOT"/*/; do
     [ -d "$d" ] || continue
     d="${d%/}"
     [ -z "$(ls -A "$d" 2>/dev/null)" ] || continue
-    grep -qiF "worktree $(cd "$d" 2>/dev/null && pwd -W 2>/dev/null || echo "$d")" <<<"$registered" && continue
+    dpath="$(cd "$d" 2>/dev/null && pwd -W 2>/dev/null || echo "$d")"
+    dpath="$(printf '%s' "$dpath" | tr 'A-Z' 'a-z')"
+    case "$registered" in *$'
+'"worktree $dpath"$'
+'*) continue ;; esac
     if [ "$DRY" = true ]; then
       maple_log "[dry] would remove empty leftover dir $d"
     elif rmdir "$d" 2>/dev/null; then

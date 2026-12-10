@@ -111,11 +111,26 @@ function emit(fd, text) {
   try { writeSync(fd, text); } catch { /* closed pipe: nothing useful left to do */ }
 }
 
+/** Fail-open trace for a payload that does not parse (#T27): one stderr line, and one ticket event when the project has tickets on. Never throws. */
+export async function recordPayloadError(err, cwd = process.env.CLAUDE_PROJECT_DIR || process.cwd()) {
+  const why = err instanceof Error ? err.message : String(err);
+  emit(2, `guard: PreToolUse payload did not parse (${why}); allowed
+`);
+  try {
+    const { loadTickets, logEvent } = await import("../scripts/tickets/lib.mjs");
+    const cfg = loadTickets(cwd);
+    if (cfg) logEvent(cfg, { sessionId: "", kind: "pretool", verdict: "payload-error", error: why.slice(0, 200) });
+  } catch {
+    /* tracing is best effort; the hook still fails open */
+  }
+}
+
 async function main() {
   let payload;
   try {
     payload = JSON.parse(readFileSync(0, "utf8"));
-  } catch {
+  } catch (err) {
+    await recordPayloadError(err);
     return 0; // unparseable input must never break tool routing
   }
   const res = await evaluate(payload);

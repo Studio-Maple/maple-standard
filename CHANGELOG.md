@@ -5,6 +5,10 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+- **Reap no longer prints "Aborted" for leftover dirs (#T28).** The leftover-dir check in `maple-reap.sh` used `grep -iF`, which crashes on Windows Git Bash on every call. It now compares the registered worktree list as plain lowercase text. A test covers an empty leftover dir.
+- **A bad PreToolUse payload is now recorded (#T27).** `guard.mjs` still fails open when the payload does not parse, but it now prints one stderr line and appends one `pretool` / `payload-error` event to the ticket events file (when tickets are on for the project).
+- **Land and start update tasks written as `T26` (#T26).** `task-fields.mjs` only matched `#T26`, but the branch keeps the ref as typed, so the task update on land (and start) said "not found in tasks ledger", most visibly for a ledger in a separate intent repo. It now accepts `T26`, `#T26` and `26`. Tests cover an intent-repo ledger set by config and by `desk.json`.
+
 ## [0.36.1] - 2026-12-10
 
 Plugin v0.36.1: `/wt-land` works on pnpm workspaces (#T24).

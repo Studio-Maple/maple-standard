@@ -16,7 +16,7 @@
  *   .worktrees/pi-wip       pi/wip, unmerged commit                 -> always kept
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -100,6 +100,10 @@ try {
   git(["push", "-q", "origin", "main"], other);
   const remoteRefBefore = git(["rev-parse", "origin/main"]);
 
+  // An empty, unregistered leftover dir: pass 3 must see it without a grep crash (#T28:
+  // `grep -iF` aborted on Windows Git Bash for every such dir).
+  mkdirSync(wt("leftover"));
+
   console.log("== --dry-run (read-only)");
   for (const flags of [["--dry-run"], ["--dry-run", "--include-pi"], ["--dry-run", "--force"]]) {
     const before = snapshot();
@@ -112,6 +116,10 @@ try {
     check(`${label}: reports what prune would drop`, /would prune/.test(d.out) && /gone/.test(d.out), d.out.slice(-300));
     check(`${label}: reports what it would remove`, /\[dry\].*maple_remove_worktree.*done/.test(d.out));
   }
+  const dryLeft = reap("--dry-run").out;
+  check("--dry-run reports the empty leftover dir", /would remove empty leftover dir .*leftover/.test(dryLeft), dryLeft.slice(-300));
+  check("--dry-run prints no Aborted/grep crash", !/Aborted/.test(dryLeft), dryLeft.slice(-300));
+  check("--dry-run does not flag a registered worktree dir as a leftover", !/leftover dir .*pi-wip/.test(dryLeft));
   const dryPi = reap("--dry-run", "--include-pi").out;
   check("--dry-run --include-pi lists pi removals", /\[dry\].*pi-child/.test(dryPi) && /\[dry\].*pi-parent/.test(dryPi));
   check("--dry-run without the flag does not list pi removals", !/\[dry\].*pi-(child|parent)/.test(reap("--dry-run").out));
@@ -120,6 +128,7 @@ try {
   const r1 = reap();
   check("default run exits 0", r1.status === 0, r1.status === 0 ? "" : r1.out.slice(-500));
   check("merged agent worktree reaped", !existsSync(wt("done")));
+  check("empty leftover dir removed, no Aborted", !existsSync(wt("leftover")) && !/Aborted/.test(r1.out), r1.out.slice(-300));
   check("stale admin entry pruned by the real run", !existsSync(join(repo, ".git", "worktrees", "gone")));
   check("pi worktrees untouched without the flag", ["pi-parent", "pi-child", "pi-dirty", "pi-wip"].every((n) => existsSync(wt(n))));
   check("pi branches untouched without the flag", ["pi/parent", "pi/child", "pi/dirty", "pi/wip"].every((b) => branchNames().includes(b)));

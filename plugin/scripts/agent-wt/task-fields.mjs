@@ -16,6 +16,12 @@ function fieldKeyOf(line) {
   return m ? m[1] : null;
 }
 
+/** `T26`, `t26`, `#T26` and `26` all name the same task; the ledger writes `#T26`. Anything else is left as given. */
+export function normalizeTaskRef(ref) {
+  const m = /^(?:#?T)?(\d+)$/i.exec(String(ref).trim());
+  return m ? `#T${Number(m[1])}` : String(ref);
+}
+
 /**
  * Set indented key/value field lines under the task whose bold title starts
  * with `**<ref> `. Pure: returns updated text, throws if ref is not found.
@@ -24,6 +30,7 @@ function fieldKeyOf(line) {
  * @param {Record<string,string>|Iterable<[string,string]>} fields
  */
 export function setTaskFields(text, ref, fields) {
+  ref = normalizeTaskRef(ref); // the branch config keeps the ref as the session typed it (T26), the ledger has #T26
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   const lines = text.split(/\r\n|\n/);
   const entries = fields instanceof Map || Symbol.iterator in Object(fields)

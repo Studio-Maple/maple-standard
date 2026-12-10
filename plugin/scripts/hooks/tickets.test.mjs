@@ -738,6 +738,28 @@ try {
     assert.equal(y.code, 0, y.stderr);
     assert.equal(desk.seen.at(-1).app, null);
   });
+
+  await t("guard: an unparseable PreToolUse payload fails open but leaves a payload-error event and a stderr line (#T27)", async () => {
+    const r = repo({ writeTokenRef: REF });
+    const GUARD = join(HERE, "..", "..", "hooks", "guard.mjs");
+    const run = (input, cwd) => spawnSync(process.execPath, [GUARD], { input, cwd, encoding: "utf8", env: { ...r.env, CLAUDE_PROJECT_DIR: cwd } });
+    const x = run("{ not json", r.root);
+    assert.equal(x.status, 0, "still fails open");
+    assert.equal(x.stdout, "");
+    assert.match(x.stderr, /payload did not parse/);
+    const ev = eventsOf(r.root);
+    assert.equal(ev.length, 1);
+    assert.equal(ev[0].kind, "pretool");
+    assert.equal(ev[0].verdict, "payload-error");
+    // a valid payload leaves no such event; a project with tickets off still fails open and only prints the stderr line
+    assert.equal(run(JSON.stringify({ tool_name: "Read", tool_input: { file_path: "a.txt" }, cwd: r.root }), r.root).status, 0);
+    assert.equal(eventsOf(r.root).length, 1);
+    const off = repo({ tickets: "off" });
+    const y = run("", off.root);
+    assert.equal(y.status, 0);
+    assert.match(y.stderr, /payload did not parse/);
+    assert.deepEqual(eventsOf(off.root), []);
+  });
 } finally {
   server.close();
   rmSync(tmp, { recursive: true, force: true });
