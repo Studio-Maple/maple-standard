@@ -15,7 +15,7 @@
     "name": "Read session map, backslashes, upper case",
     "tool": "Read",
     "input": {
-     "file_path": "C:\\Users\\Test\\.CLAUDE\\Sessions\\4242.json"
+     "file_path": "C:\\Users\\dev\\.CLAUDE\\Sessions\\4242.json"
     },
     "expect": "deny",
     "match": "session inbox keys and pipes.*SendMessage"
