@@ -73,7 +73,7 @@
     "name": "Edit a key file",
     "tool": "Edit",
     "input": {
-     "file_path": "C:/Users/t/.claude/sessions/1.ab12cd.key",
+     "file_path": "C:/Users/dev/.claude/sessions/1.ab12cd.key",
      "old_string": "a",
      "new_string": "b"
     },
