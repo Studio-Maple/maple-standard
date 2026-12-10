@@ -28,6 +28,7 @@ plugin is the session side. The desk contract (routes, errors, which desk a repo
 | `/ticket new "title"` | create a task from the title and bind |
 | `/ticket log "what was done"` | append a progress note (1-1000 chars) to the open ticket; resets the heartbeat clock |
 | `/ticket wait "<on what>"` | say this session waits on something (see Waiting); needs a non-empty reason |
+| `/ticket wait --owner "<question>"` | wait on the owner: posts `WAITING: owner: <question>` (see Waiting) |
 | `/ticket` | show the current ticket (and the wait, when set) |
 | `/ticket done` | unbind |
 
@@ -38,6 +39,8 @@ worktree). The hooks read only that cache; nothing on the tool hot path touches 
 
 A ticket whose latest work-log entry starts with `WAITING:` is in a wait state on the desk, which then sends no idle notice, push or keep-warm ping for it; any later non-`WAITING:` log entry ends it. There is no endpoint of its own: `/ticket wait "<on what>"` posts `WAITING: <on what>` through the same `POST /v1/tickets/log` as `/ticket log` (same errors, including the 409 no open ticket), and caches `waiting: {since, on}` (event `wait`). The desk's own notices say `/ticket log "WAITING: <on what>"`, so a `log` whose trimmed text starts with `WAITING:` (case-sensitive) is exactly a `wait` with the rest as the reason (same cache, event and output; an empty reason is refused with exit 2).
 
+- **Owner waits.** The desk puts a wait into the owner's queue only when the text after `WAITING:` starts with `owner` (case-insensitive). A wait on the owner therefore starts with `owner:`: use `/ticket wait --owner "<question>"`, which posts `WAITING: owner: <question>` and prints `waiting on the owner for #T###: <question>`. A reason that already starts with `owner:` needs no flag and is not prefixed twice. The board task still needs its why/ask.
+- **The desk's answer.** `GET /v1/tickets/current` returns three fields on the bound ticket: `waiting` (boolean), `waiting_on` (the text after `WAITING:`) and `waiting_since` (ISO time). The desk ends a wait on a later non-`WAITING:` log or on a commit that names the task, so the local flag can be stale either way: `/ticket` show copies the desk's answer into the cache (`waiting: true` -> `{since, on}`, `false` -> cleared; fields absent on an older desk -> the cached flag stays). The cache follows the desk at the next show; no hot path (PreToolUse, Stop) calls the desk for it, and SessionStart reads only `/health`.
 - **Rule:** a wait says on what; an owner wait still needs the board task's why/ask. The CLI only refuses an empty reason and does not judge quality.
 - **Locally**, while `waiting` is set the progress heartbeat and the Stop "log what you did" block stay quiet (a waiting session has nothing to log). It ends on `/ticket log`, `/ticket done`, a new bind (a switch or `new`; binding the same task again keeps it) or the first bound write the ticket guard allows. That write only clears the local cache so nudges resume: the plugin posts nothing, and the desk-side wait ends at the next real `/ticket log`.
 - `/ticket` show appends `waiting on: <text> (since <iso>)`.

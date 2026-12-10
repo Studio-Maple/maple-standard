@@ -891,6 +891,50 @@ try {
     await cli(r, "wt9", "T5");
     assert.ok(cacheOf(r.root, "wt9").waiting, "binding the same task again is a no-op and keeps the wait");
   });
+  await t("wait --owner: posts 'WAITING: owner: <question>' and prints the owner line; a reason already starting Owner: is not double-prefixed", async () => {
+    const r = repo(CFG);
+    const sid = "wo1";
+    await cli(r, sid, "T5");
+    let x = await cli(r, sid, "wait", "--owner", "pick", "A", "or", "B?");
+    assert.equal(x.code, 0, x.stderr);
+    assert.equal(x.stdout.trim(), "waiting on the owner for #T5: pick A or B?");
+    assert.deepEqual(desk.log.at(-1), { task_ref: "#T5", text: "WAITING: owner: pick A or B?" });
+    assert.equal(cacheOf(r.root, sid).waiting.on, "owner: pick A or B?");
+    x = await cli(r, sid, "wait", "--owner", "Owner: already prefixed");
+    assert.equal(x.code, 0, x.stderr);
+    assert.deepEqual(desk.log.at(-1), { task_ref: "#T5", text: "WAITING: Owner: already prefixed" });
+    assert.equal(x.stdout.trim(), "waiting on the owner for #T5: already prefixed");
+    x = await cli(r, sid, "wait", "owner: typed without the flag");
+    assert.deepEqual(desk.log.at(-1), { task_ref: "#T5", text: "WAITING: owner: typed without the flag" });
+    assert.match(x.stdout, /^waiting on the owner for #T5: typed without the flag/);
+    x = await cli(r, sid, "wait", "a build");
+    assert.equal(x.stdout.trim(), "waiting on #T5: a build", "plain wait is unchanged");
+    assert.equal(desk.log.at(-1).text, "WAITING: a build");
+    x = await cli(r, sid, "wait", "--owner");
+    assert.equal(x.code, 2, "--owner without a question is a usage error");
+  });
+
+  await t("show: syncs the cached wait from the desk's waiting fields (on, off) and leaves it when the fields are absent", async () => {
+    const r = repo(CFG);
+    const sid = "wsync1";
+    await cli(r, sid, "T5");
+    await cli(r, sid, "wait", "a build"); // local wait
+    const tk = desk.tickets.get(sid);
+    let x = await cli(r, sid);
+    assert.equal(cacheOf(r.root, sid).waiting.on, "a build", "an older desk (no fields) leaves the cached flag as it is");
+    assert.match(x.stdout, /waiting on: a build/);
+    tk.waiting = false; // desk ended the wait (later log or a commit naming the task)
+    x = await cli(r, sid);
+    assert.equal(cacheOf(r.root, sid).waiting, null, "desk says not waiting: cache follows");
+    assert.doesNotMatch(x.stdout, /waiting on:/);
+    tk.waiting = true; tk.waiting_on = "owner: which plan?"; tk.waiting_since = "2026-02-02T10:00:00Z";
+    x = await cli(r, sid);
+    assert.deepEqual(cacheOf(r.root, sid).waiting, { since: "2026-02-02T10:00:00Z", on: "owner: which plan?" });
+    assert.match(x.stdout, /waiting on: owner: which plan\? \(since 2026-02-02T10:00:00Z\)/);
+    delete tk.waiting; delete tk.waiting_on; delete tk.waiting_since;
+    await cli(r, sid);
+    assert.equal(cacheOf(r.root, sid).waiting.on, "owner: which plan?", "absent fields keep the synced flag");
+  });
 } finally {
   server.close();
   rmSync(tmp, { recursive: true, force: true });

@@ -5,6 +5,8 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+- **`/ticket wait --owner` and the desk wait flag.** `/ticket wait --owner "<question>"` posts `WAITING: owner: <question>`, which is what puts the wait in the owner's queue (the desk queues only waits whose text starts with `owner`); a reason already starting `owner:` is not prefixed twice. `/ticket` show now copies `waiting` / `waiting_on` / `waiting_since` from the desk into the cached wait (the desk ends a wait on a later log or a commit naming the task); an older desk without the fields leaves the cache alone. No new desk call on a hot path.
+
 ## [0.37.1] - 2026-12-10
 
 Plugin v0.37.1: a session can say it is waiting (`/ticket wait`).

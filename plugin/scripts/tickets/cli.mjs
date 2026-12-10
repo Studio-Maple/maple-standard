@@ -5,6 +5,7 @@
 //   cli.mjs new "<title>"                create a task from the title and bind to it
 //   cli.mjs log "<what was done>"        append a progress note to the open ticket
 //   cli.mjs wait "<on what>"             say the session waits on something (a WAITING: log entry; the desk stops idle notices for it)
+//   cli.mjs wait --owner "<question>"    wait on the owner: posts "WAITING: owner: <question>", which is what puts it in the owner's queue
 //   cli.mjs done                         unbind
 // Options: --session <id> (else env CLAUDE_SESSION_ID), --cwd <dir>. The desk is called through maple-secret (token never seen).
 // After every successful call the binding is cached in <main checkout>/.maple/tickets/<session>.json (what the hooks read).
@@ -17,7 +18,8 @@ import { callDesk, loadTickets, logEvent, readCache, resolveServing, taskRefOf, 
 export const CLI_HARD_MS = 45000;
 export const CREATE_TIMEOUT_MS = 30000; // task create = ledger add + intent commit + push on the desk; 5 s was too short and a retry made duplicates
 const WAITING_PREFIX = "WAITING: "; // the desk contract: a ticket whose latest log entry starts with this is in a wait state
-const USAGE = 'usage: /ticket [T###] | new "<title>" | log "<what was done>" | wait "<on what>" | done';
+const OWNER_REASON = /^owner\s*:\s*/i; // the desk queues a wait for the owner only when the text after "WAITING:" starts with "owner" (case-insensitive)
+const USAGE = 'usage: /ticket [T###] | new "<title>" | log "<what was done>" | wait [--owner] "<on what>" | done';
 
 /** Returns { code, stdout, stderr }. `deps.call` replaces the desk call (tests). */
 export function main(argv, { env = process.env, now = new Date(), call: rawCall = callDesk } = {}) {
@@ -27,6 +29,7 @@ export function main(argv, { env = process.env, now = new Date(), call: rawCall 
   const o = {};
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--session" || argv[i] === "--cwd") o[argv[i].slice(2)] = argv[++i] ?? "";
+    else if (argv[i] === "--owner") o.owner = true;
     else rest.push(argv[i]);
   }
   const sessionId = (o.session || env.CLAUDE_SESSION_ID || "").trim();
@@ -91,8 +94,11 @@ export function main(argv, { env = process.env, now = new Date(), call: rawCall 
     const r = dc("GET", `/v1/tickets/current?session_id=${encodeURIComponent(sessionId)}`, undefined, { timeoutMs: 3000, env });
     if (r.kind !== "ok") return cache.ticket ? out(0, `ticket (cached, desk unavailable): ${bound(cache.ticket)}${waitNote(cache)}`) : asError(r);
     const t = r.body?.ticket ?? null;
-    save({ ticket: t, ...(t ? { lastLogAt: t.lastLogAt ?? t.last_log_at ?? cache.lastLogAt } : { writesSinceLog: 0, lastLogAt: null, waiting: null }) });
-    return out(0, t ? `ticket: ${bound(t)} (open since ${t.opened_at}); ${cache.writesSinceLog} change(s) since the last log${waitNote(cache)}` : 'no ticket: bind one with /ticket T### or /ticket new "title"');
+    // The desk ends a wait on a later non-WAITING log or a commit naming the task, so the cached flag can be stale either way: follow the desk
+    // when it answers the wait fields (an older desk does not: then the cached flag stays as it is).
+    const deskWait = typeof t?.waiting === "boolean" ? { waiting: t.waiting ? { since: t.waiting_since ?? null, on: t.waiting_on ?? "" } : null } : {};
+    save({ ticket: t, ...(t ? { lastLogAt: t.lastLogAt ?? t.last_log_at ?? cache.lastLogAt, ...deskWait } : { writesSinceLog: 0, lastLogAt: null, waiting: null }) });
+    return out(0, t ? `ticket: ${bound(t)} (open since ${t.opened_at}); ${cache.writesSinceLog} change(s) since the last log${waitNote({ ...cache, ...deskWait })}` : 'no ticket: bind one with /ticket T### or /ticket new "title"');
   }
   if (cmd === "done" || cmd === "unbind") {
     const r = dc("POST", "/v1/tickets/unbind", { session_id: sessionId, reason: text || "done" }, { timeoutMs: 3000, env });
@@ -117,17 +123,20 @@ export function main(argv, { env = process.env, now = new Date(), call: rawCall 
   if (cmd === "wait") {
     // A wait is a log entry whose text starts "WAITING:": the desk reads the latest entry, so the next non-WAITING log ends it (no endpoint of its own).
     if (!waitText) return out(2, `wait needs what you wait on. ${USAGE}`);
-    if (WAITING_PREFIX.length + waitText.length > 1000) return out(2, "wait text is limited to 1000 characters including the WAITING: prefix");
-    const r = dc("POST", "/v1/tickets/log", { session_id: sessionId, text: WAITING_PREFIX + waitText }, { timeoutMs: 3000, env });
+    const ownerWait = o.owner === true || OWNER_REASON.test(waitText); // --owner adds the "owner: " lead unless the reason already starts with it
+    const reason = o.owner === true && !OWNER_REASON.test(waitText) ? `owner: ${waitText}` : waitText;
+    if (WAITING_PREFIX.length + reason.length > 1000) return out(2, "wait text is limited to 1000 characters including the WAITING: prefix");
+    const r = dc("POST", "/v1/tickets/log", { session_id: sessionId, text: WAITING_PREFIX + reason }, { timeoutMs: 3000, env });
     if (r.kind === "http" && r.status === 409 && r.body?.error === "no_active_ticket") {
       save({ ticket: null });
       return out(1, 'no open ticket on the desk: bind first with /ticket T### or /ticket new "title"');
     }
     if (r.kind !== "ok") return asError(r);
-    save({ writesSinceLog: 0, lastLogAt: now.toISOString(), lastNudgeAt: null, waiting: { since: now.toISOString(), on: waitText } });
+    save({ writesSinceLog: 0, lastLogAt: now.toISOString(), lastNudgeAt: null, waiting: { since: now.toISOString(), on: reason } });
     const ref = r.body?.entry?.task_ref ?? cache.ticket?.task_ref ?? null;
     ev("wait", { task_ref: ref });
-    return out(0, `waiting on ${ref ?? "the open ticket"}: ${waitText}`);
+    if (ownerWait) return out(0, `waiting on the owner for ${ref ? `#${String(ref).replace(/^#/, "")}` : "the open ticket"}: ${reason.replace(OWNER_REASON, "")}`);
+    return out(0, `waiting on ${ref ?? "the open ticket"}: ${reason}`);
   }
   if (cmd === "new") {
     if (!text) return out(2, `new needs a title. ${USAGE}`);
