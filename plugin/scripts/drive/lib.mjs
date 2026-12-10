@@ -146,6 +146,31 @@ export function safeRef(ref) {
   return String(ref || "adhoc").replace(/^#/, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "adhoc";
 }
 
+/** --viewport presets; desktop is Playwright's default size, so it matches a run without the flag. */
+export const VIEWPORT_PRESETS = {
+  mobile: { width: 375, height: 812 },
+  tablet: { width: 768, height: 1024 },
+  desktop: { width: 1280, height: 720 },
+};
+export const VIEWPORT_MIN = 200;
+export const VIEWPORT_MAX = 4096;
+
+/**
+ * Parse a --viewport value: a preset name or WxH (integers, each VIEWPORT_MIN..VIEWPORT_MAX).
+ * @returns {{name:string,width:number,height:number}|{error:string}}
+ */
+export function parseViewport(value) {
+  const v = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (Object.hasOwn(VIEWPORT_PRESETS, v)) return { name: v, ...VIEWPORT_PRESETS[v] };
+  const usage = `--viewport must be mobile, tablet, desktop or WxH (integers ${VIEWPORT_MIN}-${VIEWPORT_MAX}, e.g. 390x844), got "${value ?? ""}"`;
+  const m = /^(\d+)x(\d+)$/.exec(v);
+  if (!m) return { error: usage };
+  const width = Number(m[1]);
+  const height = Number(m[2]);
+  if ([width, height].some((n) => n < VIEWPORT_MIN || n > VIEWPORT_MAX)) return { error: usage };
+  return { name: `${width}x${height}`, width, height };
+}
+
 /** Filesystem-safe ISO timestamp: 2026-12-09T10-11-12-345Z. */
 export function fsStamp(iso) {
   return iso.replace(/[:.]/g, "-");

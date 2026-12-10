@@ -2,7 +2,8 @@
 /**
  * drive.mjs - reusable per-app driver (D099, #T20).
  *   drive <feature> [--root <dir>] [--url <base>] [--cdp <endpoint>] [--ref <#T..|release>] [--env dev|prod]
- *                   [--app <name>] [--out <dir>] [--snapshot] [--screenshot <copy-path>] [--headed] [--list]
+ *                   [--app <name>] [--out <dir>] [--viewport mobile|tablet|desktop|WxH] [--snapshot]
+ *                   [--screenshot <copy-path>] [--headed] [--list]
  * Opens the RUNNING app (never starts a server), runs the feature's steps from docs/feature-map.md and
  * writes the board proof to .maple/proof/<app>/<ref>/<capturedAt>/ (proof.json, proof.png, snapshot.yml,
  * steps.log). Prints proof.json on stdout, exits 1 on fail. No secrets: fill values never reach any output.
@@ -15,7 +16,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   expandEnv, fsStamp, loadPlaywright, MAP_PATH, readDriveConfig, readFeatureMap, resolveBaseUrl, resolveTarget,
-  safeRef, scrub,
+  parseViewport, safeRef, scrub,
 } from "./lib.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -32,7 +33,7 @@ function driverId() {
 
 function parseArgs(argv) {
   const o = { _: [], flags: {} };
-  const withValue = new Set(["root", "url", "cdp", "screenshot", "ref", "env", "app", "out"]);
+  const withValue = new Set(["root", "url", "cdp", "screenshot", "ref", "env", "app", "out", "viewport"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith("--")) {
@@ -48,19 +49,35 @@ function gitSha(root) {
   return r.status === 0 ? r.stdout.trim() : "unknown";
 }
 
-/** Main checkout of the repo at root (parent of the common .git dir); root itself when not a git checkout. */
-export function mainCheckout(root) {
-  const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: root, encoding: "utf8" });
-  if (r.status !== 0) return root;
-  const common = resolve(r.stdout.trim());
-  return basename(common) === ".git" ? dirname(common) : root;
+const git = (cwd, args) => {
+  try {
+    const r = spawnSync("git", args, { cwd, encoding: "utf8", windowsHide: true, timeout: 4000 });
+    return { status: r.status, out: r.status === 0 ? String(r.stdout).trim() : "" };
+  } catch {
+    return { status: null, out: "" };
+  }
+};
+
+/**
+ * Where proof lives: the MAIN checkout's top level (parent of the git common dir, so a worktree and a sub-folder both
+ * resolve to it), never the sub-folder or worktree drive ran from. A common dir not named .git (submodule, separate
+ * git dir) falls back to that checkout's own top level. Outside git: root itself, inGit false.
+ * The common dir is resolved against root by hand (no --path-format), so old git versions work too.
+ */
+export function proofHome(root) {
+  if (!existsSync(root)) return { home: root, inGit: false };
+  const top = git(root, ["rev-parse", "--show-toplevel"]);
+  if (top.status !== 0 || !top.out) return { home: root, inGit: false };
+  const common = git(root, ["rev-parse", "--git-common-dir"]);
+  const commonAbs = common.out ? resolve(root, common.out) : "";
+  return { home: commonAbs && basename(commonAbs) === ".git" ? dirname(commonAbs) : resolve(top.out), inGit: true };
 }
 
-/** Keep .maple/proof/ out of git: append to the root .gitignore unless already covered. */
-function ensureIgnored(root) {
-  const gi = join(root, ".gitignore");
+/** Keep .maple/proof/ out of git: append to the top-level .gitignore only when git does not already ignore it. Never in a sub-folder. */
+export function ensureIgnored(home) {
+  if (git(home, ["check-ignore", "-q", `${PROOF_IGNORE}x`]).status !== 1) return; // 0 = already ignored; other = git failed, leave it
+  const gi = join(home, ".gitignore");
   const cur = existsSync(gi) ? readFileSync(gi, "utf8") : "";
-  if (cur.split(/\r?\n/).some((l) => /^\/?\.maple\/?(proof\/?)?$/.test(l.trim()))) return;
   appendFileSync(gi, `${cur && !cur.endsWith("\n") ? "\n" : ""}${PROOF_IGNORE}\n`);
 }
 
@@ -98,6 +115,15 @@ export async function drive(argv, { env = process.env, cwd = process.cwd() } = {
     url: null, capturedAt: new Date().toISOString(), driver: driverId(), verdict: "fail", summary: "", steps: [],
     artifacts: [], title: null, durationMs: 0,
   };
+  if ("viewport" in flags) {
+    const vp = parseViewport(flags.viewport);
+    if (vp.error) {
+      result.error = vp.error;
+      result.summary = vp.error;
+      return { result, code: 2 };
+    }
+    result.viewport = vp;
+  } else result.viewport = null; // flag absent: the browser's own default size, unchanged
   const bad = (msg, code = 1) => {
     result.error = msg;
     result.summary = msg;
@@ -120,7 +146,7 @@ export async function drive(argv, { env = process.env, cwd = process.cwd() } = {
   if (!pw) return bad(`playwright is not installed in ${root}: add it as a devDependency (pnpm add -D playwright; npx playwright install chromium)`);
 
   // Proof lives in the MAIN checkout so it survives the worktree being reaped; sha stays the worktree's HEAD.
-  const proofRoot = mainCheckout(root);
+  const { home: proofRoot, inGit } = proofHome(root);
   const proofBase = flags.out ? resolve(root, flags.out) : join(proofRoot, ".maple", "proof");
   const dir = join(proofBase, safeRef(app), safeRef(result.ref), fsStamp(result.capturedAt));
   const t0 = Date.now();
@@ -141,11 +167,15 @@ export async function drive(argv, { env = process.env, cwd = process.cwd() } = {
       browser = await pw.chromium.connectOverCDP(flags.cdp);
       const ctx = browser.contexts()[0] ?? (await browser.newContext());
       page = ctx.pages()[0] ?? (await ctx.newPage());
+      if (result.viewport) await page.setViewportSize({ width: result.viewport.width, height: result.viewport.height });
     } else {
       browser = await pw.chromium.launch({ headless: !flags.headed });
       const ss = f.auth || config.storageState;
       const statePath = ss ? (isAbsolute(ss) ? ss : resolve(root, ss)) : undefined;
-      const ctx = await browser.newContext(statePath ? { storageState: statePath } : {});
+      const ctx = await browser.newContext({
+        ...(statePath ? { storageState: statePath } : {}),
+        ...(result.viewport ? { viewport: { width: result.viewport.width, height: result.viewport.height } } : {}),
+      });
       page = await ctx.newPage();
     }
     page.setDefaultTimeout(config.timeoutMs ?? 10000);
@@ -234,7 +264,7 @@ export async function drive(argv, { env = process.env, cwd = process.cwd() } = {
       ok ? `${feature} PASS on ${result.env} @ ${result.sha.slice(0, 7)}: ${what}` : `${feature} FAIL: step "${failed?.label}" - ${failed?.note ?? ""}`,
       secrets,
     );
-    if (!flags.out) ensureIgnored(proofRoot);
+    if (!flags.out && inGit) ensureIgnored(proofRoot);
     result.proof = relPath(proofRoot, join(dir, "proof.json"));
     result.durationMs = Date.now() - t0;
     writeFileSync(join(dir, "proof.json"), JSON.stringify(result, null, 2) + "\n");

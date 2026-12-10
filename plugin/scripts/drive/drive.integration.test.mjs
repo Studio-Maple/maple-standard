@@ -65,9 +65,15 @@ try {
   for (const text of [JSON.stringify(p), readFileSync(join(root, p.proof), "utf8"), readFileSync(join(root, p.artifacts[1].path), "utf8"), readFileSync(join(root, p.artifacts[2].path), "utf8")]) {
     assert.ok(!text.includes("S3cretPw9") && !text.includes("tester-zz"), "secret leaked");
   }
-  assert.match(readFileSync(join(root, ".gitignore"), "utf8"), /\.maple\/proof\//);
+  assert.ok(!existsSync(join(root, ".gitignore")), "outside git: no .gitignore written");
   // the on-disk proof.json equals the printed result (modulo the final duration)
   assert.equal(JSON.parse(readFileSync(join(root, p.proof), "utf8")).verdict, "pass");
+
+  assert.equal(p.viewport, null, "no flag: nothing recorded, default size");
+  const mob = await drive(["login", "--root", root, "--url", url, "--ref", "T25", "--app", "demo", "--viewport", "mobile"], opts);
+  assert.equal(mob.code, 0, JSON.stringify(mob.result, null, 2));
+  assert.deepEqual(mob.result.viewport, { name: "mobile", width: 375, height: 812 });
+  assert.deepEqual(JSON.parse(readFileSync(join(root, mob.result.proof), "utf8")).viewport, { name: "mobile", width: 375, height: 812 });
 
   const bad = await drive(["fails", "--root", root, "--url", url, "--ref", "T20"], opts);
   assert.equal(bad.code, 1);

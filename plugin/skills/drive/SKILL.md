@@ -8,7 +8,7 @@ description: Use after any UI change, and when a board task or mission needs ver
 One shared, tested driver per app. Do not hand-roll Playwright scripts, screenshot loops or browser-pane clicking to verify UI.
 
 ```sh
-node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/drive/drive.mjs <feature> --ref <#T..|release> [--env dev|prod] [--url <base>] [--snapshot]
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/drive/drive.mjs <feature> --ref <#T..|release> [--env dev|prod] [--url <base>] [--viewport mobile|tablet|desktop|WxH] [--snapshot]
 node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/drive/drive.mjs --list
 ```
 
@@ -17,6 +17,7 @@ node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/drive/drive.mjs --list
 3. Attach `proof.json` (path and `summary`) to the ticket log / mission report. 
 4. Feature not in `docs/feature-map.md`: the CLI says so. Add a `## <feature>` entry (template: `plugin/templates/feature-map.md`) with route, steps and expect, then rerun. That is how the map grows; never write entries up front for features you did not touch.
 5. Logins use test accounts only: a gitignored storage-state file (`auth:`) or `${ENV}` values from the project's seed/example config. Never real credentials, never read `.env*`.
-6. Electron apps or an already-open browser: `--cdp <endpoint>`.
+6. Mobile-first UI: prove the mobile layout with `--viewport mobile` (375x812; also `tablet`, `desktop`, or `WxH` like `390x844`); the size is recorded in `proof.json`. Run it once per size you claim.
+7. Electron apps or an already-open browser: `--cdp <endpoint>`.
 
 Needs Playwright in the app's own devDependencies. Doc: `docs/drive.md`.
