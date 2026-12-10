@@ -5,6 +5,10 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-10
+
+Plugin v0.40.0: a missing HSTS header on the live site stops the pre-deploy run in seconds, before ZAP.
+
 - **Live header blocker (#T33).** `--live` and `blockers --live` now pre-check ZAP passive rule 10035 (Strict-Transport-Security not set) with one anonymous GET per HTTPS target before ZAP starts; a finding (ZAP's finding identity; defers to ZAP whenever an allowlist or decision entry for the rule exists on the host; 4xx/5xx probes are never flagged) stops the run as `outcome: "blockers-first"`. A network error is the reachability outcome, not a finding. Other header rules are not pre-checked. `plugin/scripts/predeploy/headers-live.mjs`; tests in `headers-live.test.mjs`.
 
 ## [0.39.2] - 2026-12-10
