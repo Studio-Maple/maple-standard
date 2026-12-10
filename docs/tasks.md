@@ -15,50 +15,6 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
-- [x] **#T31 — Machine-wide gate lock: one gate or land at a time across all repos.** The land queue is per repo, so gates of different apps overlap and overload the machine (traced 2026-12-09). Add a machine-wide lock taken by the gate runner and the predeploy gate; stale when the holder pid is dead; re-entrant so land -> gate does not deadlock; slots configurable (default 1). Protocol in docs/quality.md so a desk's land runner can take it too.
-  planned: 2026-12-11
-  by: plugin CEO
-  landed: 8700ae748a
-  status: done
-
-- [x] **#T30 — drive.mjs may write .maple/proof and a .gitignore outside the git top level.** plugin/scripts/drive/drive.mjs line ~59 appends to join(root, '.gitignore'). If root can be a sub-folder (as happened with the jev decision log), it dirties the checkout. Check how root is resolved, pin it to the git top level like jev/log.mjs logHome, add a test. Also the reason drive proof once landed in a worktree's .maple (see #T25).
-  planned: 2026-12-11
-  by: plugin CEO
-  status: done
-
-- [x] **#T29 — Session ticket: a waiting state the desk understands.** The desk's idle notices told sessions to run /ticket wait, which the CLI does not have (only bind, new, log, done). Decide with the MapleWork PM whether a wait state is needed (a bound session that says what it waits on, so idle notices and pushes skip it) or whether /ticket log is enough; then build or close. The notice text is being corrected desk-side.
-  planned: 2026-12-12
-  by: plugin CEO
-  landed: 6e01a7840f
-  status: done
-
-- [x] **#T28 — maple-reap aborts a grep on every leftover dir.** maple-reap.sh around line 272: the here-string grep (grep -qiF ... <<< "$registered") prints 'Aborted' for every leftover directory on Windows Git Bash. The reap still completes, but the check it feeds cannot be trusted. Reproduce with leftover dirs under .worktrees, fix (likely a here-string/pipe issue with a large or empty value), add a test.
-  planned: 2026-12-11
-  by: plugin CEO
-  status: done
-
-- [x] **#T27 — Guard hooks fail open silently on a malformed payload.** A PreToolUse payload that does not parse makes guard.mjs exit 0 with no event, so a broken payload looks the same as an allow. Keep failing open (a hook bug must not stop work) but record it: write one event (kind pretool, verdict payload-error) and a stderr line. Add a test. Found by a block-mode probe on 2026-12-10.
-  planned: 2026-12-11
-  by: plugin CEO
-  status: done
-
-- [x] **#T26 — maple-land cannot update a task whose ledger lives in an intent repo.** After a land, maple-land prints 'could not update task T###: not found in tasks ledger': it looks only in the repo's own docs/tasks.md. A project whose ledger is in a separate intent repo (docs.intentRepo + docs.intentFolder in maple.config.json) never gets its task updated on land. Fix: resolve the ledger the same way task.mjs does, then update there. Test with an intentRepo fixture.
-  planned: 2026-12-11
-  by: plugin CEO
-  status: done
-
-- [x] **#T25 — drive CLI: mobile viewport option for proof.** Smart Memorial captured #T3 proof at desktop 1280px only: the drive CLI has no viewport option. Add a --viewport flag (mobile/tablet/desktop presets and WxH) and record it in proof.json, so mobile-first apps can prove the mobile layout. Also check why that proof landed under the worktree .maple/ and not the main checkout (v0.35.0 moved it; the session may run an older plugin). by: plugin CEO.
-  status: done
-
-- [x] **#T24 — maple-land.sh gate fails in _land: pnpm rejects the node_modules junction.** In a consuming pnpm-workspace project every /wt-land fails at the gate step in .worktrees/_land. pnpm refuses the linked node_modules (workspace hoist directory is not a real directory, then ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH). First seen on that project's #T10 land. Fix the script so the _land worktree gets a real install (or no junction) on pnpm workspaces; add a test. by: plugin CEO.
-  status: done
-
-- [x] **#T23 — Ticket CLI reports a slow machine as desk down.** Under load the maple-secret + PowerShell credential read takes 10s+, the 5.5s spawn cap fires and callDesk says down. Fix: generous cap for the model-invoked CLI, a distinct slow kind reported honestly, CLI success/failure refreshes the cached desk state, and a slow SessionStart health check no longer disarms block mode for the whole session. by: plugin CEO.
-  status: done
-
-- [x] **#T22 — check-ledger: warn on owner waits without why + ask.** Owner-queue quality (D100). check-ledger warns when a task has waits: owner but no why: and no ask: block with options, recommended first (or steps for an action item). Also warn on owner waits on archived/done tasks. Warn tier first, then error once PMs have rewritten their queues. by: plugin CEO.
-  status: done
-
 - [ ] **#T21 — Tickets in block mode across apps (D099).** All work runs through the board: switch session tickets from warn to block in every app's maple.config.json once the desks route every app (v0.32.0) and the desk-down path fails open with a clear message. Roll out one app at a time, starting with MapleWork.
   planned: 2026-12-14
   by: plugin CEO
