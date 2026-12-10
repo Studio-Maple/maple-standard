@@ -20,9 +20,11 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
   by: plugin CEO
   status: done
 
-- [ ] **#T29 — Session ticket: a waiting state the desk understands.** The desk's idle notices told sessions to run /ticket wait, which the CLI does not have (only bind, new, log, done). Decide with the MapleWork PM whether a wait state is needed (a bound session that says what it waits on, so idle notices and pushes skip it) or whether /ticket log is enough; then build or close. The notice text is being corrected desk-side.
+- [x] **#T29 — Session ticket: a waiting state the desk understands.** The desk's idle notices told sessions to run /ticket wait, which the CLI does not have (only bind, new, log, done). Decide with the MapleWork PM whether a wait state is needed (a bound session that says what it waits on, so idle notices and pushes skip it) or whether /ticket log is enough; then build or close. The notice text is being corrected desk-side.
   planned: 2026-12-12
   by: plugin CEO
+  landed: 6e01a7840f
+  status: done
 
 - [x] **#T28 — maple-reap aborts a grep on every leftover dir.** maple-reap.sh around line 272: the here-string grep (grep -qiF ... <<< "$registered") prints 'Aborted' for every leftover directory on Windows Git Bash. The reap still completes, but the check it feeds cannot be trusted. Reproduce with leftover dirs under .worktrees, fix (likely a here-string/pipe issue with a large or empty value), add a test.
   planned: 2026-12-11
