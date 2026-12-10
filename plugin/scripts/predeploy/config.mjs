@@ -64,6 +64,8 @@ export function configHash(pd) {
   // `fastLane` decides WHEN the full run happens relative to a deploy, never what a stamp certifies: same rule.
   // A deployGuard pattern's `target` only names which fast-lane target a deploy is (the pattern matches the same commands), so it is not hashed.
   const { runs: _runs, minFreeGB: _minFreeGB, fastLane: _fastLane, ...certified } = pd;
+  // A check's `phase` only orders the run (blockers first); it changes nothing a stamp certifies.
+  if (Array.isArray(certified.checks)) certified.checks = certified.checks.map((c) => { if (!c || typeof c !== "object" || !("phase" in c)) return c; const { phase: _phase, ...rest } = c; return rest; });
   if (Array.isArray(certified.deployGuard?.patterns)) {
     certified.deployGuard = { ...certified.deployGuard, patterns: certified.deployGuard.patterns.map(({ target: _t, ...pt }) => pt) };
   }
@@ -127,7 +129,7 @@ export function validatePredeploy(cfg) {
       else ids.add(c.id);
       const kinds = ["command", "preset", "github"].filter((k) => c[k] !== undefined);
       if (kinds.length !== 1) e.push(`${at}: exactly one of command | preset | github required (got ${kinds.join(",") || "none"})`);
-      const allowed = ["id", "description", "command", "preset", "github", "options", "parse", "reports", "cwd", "env", "timeoutSec", "minSeverity", "tools", "why", "credentials", "countPattern"];
+      const allowed = ["id", "description", "command", "preset", "github", "options", "parse", "reports", "cwd", "env", "timeoutSec", "minSeverity", "tools", "why", "credentials", "countPattern", "phase"];
       for (const k of Object.keys(c)) if (!allowed.includes(k)) e.push(`${at}.${k}: unknown key`);
       if (c.preset !== undefined && !PRESET_NAMES.includes(c.preset)) e.push(`${at}.preset: unknown "${c.preset}" (known: ${PRESET_NAMES.join(", ")})`);
       if (c.command !== undefined) {
@@ -142,6 +144,8 @@ export function validatePredeploy(cfg) {
       if (c.reports !== undefined && !(Array.isArray(c.reports) && c.reports.every(isStr))) e.push(`${at}.reports: array of file names under $PREDEPLOY_OUT`);
       if (c.minSeverity !== undefined && !SEVERITIES.includes(c.minSeverity)) e.push(`${at}.minSeverity: one of ${SEVERITIES.join("|")}`);
       if (c.countPattern !== undefined) { try { new RegExp(c.countPattern); } catch (x) { e.push(`${at}.countPattern: ${x.message}`); } }
+      if (c.phase !== undefined && !["blockers", "main"].includes(c.phase)) e.push(`${at}.phase: blockers | main (blockers = runs first and stops the run on a blocking finding; only for cheap checks)`);
+      if (c.phase === "blockers" && (c.preset === "trivy-image" || c.github !== undefined)) e.push(`${at}.phase: a ${c.preset ? "trivy-image" : "github"} check cannot be a blockers-phase check (its verdict needs the whole run: image debt / the remote leg)`);
       if (c.timeoutSec !== undefined && !(Number.isInteger(c.timeoutSec) && c.timeoutSec >= 1)) e.push(`${at}.timeoutSec: positive integer`);
       if (c.env !== undefined && !(isObj(c.env) && Object.values(c.env).every((v) => typeof v === "string"))) e.push(`${at}.env: object of strings`);
       if (c.tools !== undefined && !(Array.isArray(c.tools) && c.tools.every(isStr))) e.push(`${at}.tools: array of tool names`);

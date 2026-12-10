@@ -9,7 +9,7 @@ import { reportPath } from "./state.mjs";
 
 export const GATE_NAME = "predeploy";
 const DEFAULT_LEDGER = ".maple/gate-runs.jsonl";
-const NOT_A_GATE_RUN = new Set(["prune", "doctor", "preflight"]);
+const NOT_A_GATE_RUN = new Set(["prune", "doctor", "preflight", "blockers"]);
 
 /**
  * @param {string[]} argv run.mjs arguments

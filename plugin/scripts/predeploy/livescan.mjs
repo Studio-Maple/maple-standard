@@ -186,6 +186,49 @@ export function authRejections(log, ls, envNames) {
   return out;
 }
 
+/**
+ * The verdict on live-scan findings: severity floor, decision-backed entries, allowlist, plus the exception-file verdicts
+ * (they need no scan result). `ranChecks` = ["live-scan"] once ZAP has run (stale decisions are then judgeable); [] for a
+ * verdict reached before ZAP, so a ZAP-scoped decision is never reported stale on a partial result.
+ */
+export function judgeLive(findings, { root, pd, ls, ranChecks }) {
+  const al = loadAllowlist(root, pd.allowlist);
+  const floor = sevRank(ls.minSeverity || pd.minSeverity);
+  const kept = findings.filter((f) => sevRank(f.severity) >= floor);
+  const dl = loadDecisions(root, pd.decisions);
+  const decided = applyDecisions(kept, dl, { ranChecks });
+  const { blocking, allowed } = applyAllowlist(decided.blocking, al, { ranChecks: [] });
+  const structural = validateEntries(al, { checkIds: [...pd.checks.map((c) => c.id), "live-scan"], maxDays: pd.allowlistMaxDays });
+  if (!allowlistCommitted(root, al)) structural.push({ check: "allowlist", id: "allowlist-uncommitted", severity: "high", message: "allowlist file is untracked or modified", location: al.path });
+  structural.push(...validateDecisions(dl, { checkIds: [...pd.checks.map((c) => c.id), "live-scan"], maxAgeDays: pd.decisionsMaxAgeDays, ledger: dl.entries.length ? ledgerDecisionIds(root) : { ids: new Set(), error: null, file: "" } }), ...decided.stale);
+  if (!decisionsCommitted(root, dl)) structural.push({ check: "decisions", id: "decision-uncommitted", severity: "high", message: "decision-backed exceptions file is untracked or modified", location: dl.path });
+  return { all: [...blocking, ...structural], blocking, structural, allowed, decided };
+}
+
+/**
+ * The cheap half of the live scan on its own (`run.mjs blockers --live`, #T32): target reachability, then the anonymous
+ * exposure probes, judged as above. NO ZAP, NO Docker, and NO live-scan record is written, so it can never clear deploy debt
+ * (only a full scan that ran ZAP does). Note: missing-security-header findings come from ZAP's passive rules, which are part
+ * of the long run and are NOT covered here; the probes catch leaked headers/banners/stack traces and the login-graph budget.
+ */
+export async function livePreflight({ root, pd, probe, fetchImpl }) {
+  const ls = pd.liveScan;
+  if (!ls || ls.enabled === false) return { ok: true, findings: [], lines: ["  live: predeploy.liveScan is not configured - nothing to check"] };
+  const lines = [];
+  const reach = await checkTargets(ls, probe ? { probe } : {});
+  for (const r of reach.results) lines.push(`  live target ${r.id}: ${r.state === "up" ? "up" : r.state.toUpperCase()} (${r.reason})`);
+  if (reach.findings.length) {
+    for (const f of reach.findings) lines.push(`  [live-scan] ${f.id} - ${String(f.message).split("\n")[0].slice(0, 160)}`);
+    return { ok: false, findings: reach.findings, lines };
+  }
+  const exposure = await liveExposure(pd, ls, { sha: headSha(root), ledger: pd.exposure?.optOut?.live ? ledgerDecisionIds(root) : null, ...(fetchImpl ? { fetchImpl } : {}) });
+  lines.push(...exposure.notes.map((n) => "  " + n));
+  const j = judgeLive(exposure.findings, { root, pd, ls, ranChecks: [] });
+  for (const f of j.all.slice(0, 300)) lines.push(`  [${f.check}] ${f.id} ${f.location || ""} - ${String(f.message).split("\n")[0].slice(0, 160)}`);
+  lines.push("  live: the ZAP scan (including its passive header rules) was NOT run; no live-scan record was written.");
+  return { ok: j.all.length === 0, findings: j.all, lines };
+}
+
 export async function main(argv) {
   const args = { root: null, pull: false, json: false, dryRun: false };
   for (let i = 0; i < argv.length; i++) {
@@ -253,7 +296,12 @@ async function scan({ args, root, pd, ls, runDir, runName }) {
   const exposure = await liveExposure(pd, ls, { sha, ledger: pd.exposure?.optOut?.live ? ledgerDecisionIds(root) : null });
   for (const n of exposure.notes) console.log(n);
   const timeoutMs = (ls.targets.length * (ls.maxDurationMin || 60) + 90) * 60000;
-  const r = spawnSync("docker", dargs, { env, encoding: "utf8", timeout: timeoutMs, maxBuffer: 512 * 1024 * 1024 });
+  // Blockers first (#T32): the exposure probes and the exception-file verdicts take seconds; a blocking one stops the run BEFORE the
+  // long ZAP scan, and is recorded as a failed scan (deploy debt stays). Judged with ranChecks [] so nothing is called stale.
+  const early = judgeLive(exposure.findings, { root, pd, ls, ranChecks: [] });
+  const stopEarly = early.all.length > 0;
+  if (stopEarly) console.log(`live scan: ${early.all.length} blocking finding(s) from the quick checks (exposure probes, exception files) - ZAP NOT started; fix these first`);
+  const r = stopEarly ? { status: 0, stdout: "", stderr: "" } : spawnSync("docker", dargs, { env, encoding: "utf8", timeout: timeoutMs, maxBuffer: 512 * 1024 * 1024 });
   const log = (r.stdout || "") + (r.stderr || "");
   // The container log is the evidence for a failed scan; keep its tail with the live-scan records (the run workspace is deleted).
   mkdirSync(dirname(logFile), { recursive: true });
@@ -276,20 +324,11 @@ async function scan({ args, root, pd, ls, runDir, runName }) {
     }
   }
 
-  const al = loadAllowlist(root, pd.allowlist);
-  const floor = sevRank(ls.minSeverity || pd.minSeverity);
-  const kept = findings.filter((f) => sevRank(f.severity) >= floor);
-  const dl = loadDecisions(root, pd.decisions);
-  const decided = applyDecisions(kept, dl, { ranChecks: ["live-scan"] });
-  const { blocking, allowed } = applyAllowlist(decided.blocking, al, { ranChecks: [] });
-  const structural = validateEntries(al, { checkIds: [...pd.checks.map((c) => c.id), "live-scan"], maxDays: pd.allowlistMaxDays });
-  if (!allowlistCommitted(root, al)) structural.push({ check: "allowlist", id: "allowlist-uncommitted", severity: "high", message: "allowlist file is untracked or modified", location: al.path });
-  structural.push(...validateDecisions(dl, { checkIds: [...pd.checks.map((c) => c.id), "live-scan"], maxAgeDays: pd.decisionsMaxAgeDays, ledger: dl.entries.length ? ledgerDecisionIds(root) : { ids: new Set(), error: null, file: "" } }), ...decided.stale);
-  if (!decisionsCommitted(root, dl)) structural.push({ check: "decisions", id: "decision-uncommitted", severity: "high", message: "decision-backed exceptions file is untracked or modified", location: dl.path });
-  const all = [...blocking, ...structural];
+  const judged = judgeLive(findings, { root, pd, ls, ranChecks: stopEarly ? [] : ["live-scan"] });
+  const { allowed, decided, all } = judged;
   const ts = nowIso();
   const record = {
-    ts, sha, coversSeq, status: all.length ? "fail" : "pass", blocking: all.length, allowlisted: allowed.length, decisionBacked: decided.backed.length,
+    ts, sha, coversSeq, status: all.length ? "fail" : "pass", ...(stopEarly ? { outcome: "blockers-first", zapSkipped: true } : {}), blocking: all.length, allowlisted: allowed.length, decisionBacked: decided.backed.length,
     targets: ls.targets.map((t) => t.id), targetsHash: sha256(canonicalJson(ls)), image,
     // Per-finding URL evidence (the ZAP workspace is pruned): kept scrubbed, same rules as the kept log and report.
     findings: all.slice(0, 500).map((f) => (f.uris ? { ...f, uris: f.uris.map((u) => scrubUri(u, secretValues)) } : f)),

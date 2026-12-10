@@ -295,7 +295,7 @@ to be up (a parked VM outside its window is the usual cause). Re-run the live sc
 `node plugin/scripts/predeploy/run.mjs preflight [--check ID ...] [--allow-dirty] [--pull] [--json]` runs only the gate's fast verdicts (seconds)
 and exits 0/1. A normal `run.mjs` starts with the same preflight. If the run could stamp (full run, clean tree) and any verdict fails, it
 stops: exit 1, a report with `stage: "preflight"`, no scanner started, no stamp. A run that cannot stamp (`--check` subset, `--allow-dirty`)
-treats failures as advisory and continues. `--live` is not a preflight mode.
+treats failures as advisory and continues. `preflight --live` is refused (use `blockers --live`, below).
 
 It adds no rule: each failure is a verdict the full gate would reach later, from the same code (`gate-preflight.mjs`). It checks the tracked
 tree, the exception files (allowlist, decisions + ledger, exposure coverage, image-debt pins, committed state), live-scan debt (full runs),
@@ -306,6 +306,16 @@ findings: `allowlist-unused`, `decision-stale`, `image-debt-growth`, `image-debt
 Timing: each check result carries `startedAt`, `endedAt`, `ms` (`endedAt - startedAt`: the check's own run time, not queue wait) and `queuedMs`
 (batch start until a pool slot or the trivy lock picked it up). The run report has a `timing` block (`startedAt`, `endedAt`, `wallMs`,
 `concurrency`, `checkMsSum`) and a `preflight` block.
+
+## Blockers first (#T32)
+
+The gate runs in two scan phases. **Phase 1, blockers:** the cheap blocking scanners, which read tracked files or git objects and start no build, image, dependency-database lookup or network scan: the `gitleaks` preset (tree plus the whole git history, all refs), `suppression-audit`, `actionlint`, `shellcheck`, `hadolint`. **Phase 2, main:** everything else (SAST, dependency audits, Trivy, image builds, Terraform/checkov, stack-exposure, remote, plain `command` checks), `predeploy.concurrency` at a time as before. These classes come from what each scanner does; the code records no durations. A project can move a check with `phase: "blockers" | "main"` on the check (a plain `command` check is `main` unless told otherwise; `trivy-image` and `github` checks cannot be blockers because their verdict needs the whole run). `phase` is not part of the stamp's config hash.
+
+If a run that could stamp (full run, clean tree) has a blocking finding in phase 1, it stops there: the phase-1 findings go through the same severity floor, decision-backed exceptions and allowlist as the final verdict (an excepted finding never stops a run), then exit 1, the normal report with `stage: "blockers"`, `stoppedEarly: true` and `notRun`, no stamp, no long scanner started. Stale/unused exceptions and image debt are judged only on the final, merged result. A run that cannot stamp (`--check`, `--allow-dirty`) runs every selected check, blockers first. A clean run still runs every check and issues the same stamp (checks in config order); the only change is the order and that the report carries `phases` (and `timing.phases`). The output prints `phase 1/2 blockers: ...` before `phase 2/2 main: ...`. Trade-off: the phases run one after the other, so phase 2 starts when the slowest blocker ends.
+
+`node plugin/scripts/predeploy/run.mjs blockers [--check ID ...] [--allow-dirty] [--pull] [--json] [--live]` runs the fast preflight, then ONLY phase 1, and exits 0/1. **It is not the gate:** it says so, issues no stamp, writes no `reports/<sha>.json`, is never recorded in the claimed-green ledger, and takes no machine gate lock (the blockers are light and read-only, and queuing behind another repo's long gate would defeat it; its run workspace has its own per-repo lock). **Run it before the heavy tier.** With `--live` it also runs the quick half of the live scan against the deployed targets (reachability, then the anonymous exposure probes, judged like the scan does); it starts no ZAP or Docker and writes no live-scan record, so it can never clear deploy debt.
+
+Live scan (`--live`): the exposure probes and the exception-file verdicts already ran before ZAP; now a blocking one stops the run before ZAP starts and is recorded as a failed scan with `outcome: "blockers-first"` (deploy debt stays). The ZAP run itself (spider, passive rules such as missing security headers, active scan) is one tool run and is NOT split: a missing-header finding still surfaces only from that run.
 
 ## Fast lane (D076)
 
@@ -352,6 +362,7 @@ node plugin/scripts/predeploy/livescan.mjs --dry-run      # write + print the ZA
 node plugin/scripts/predeploy/verify.mjs                  # exit 0/1
 node plugin/scripts/predeploy/doctor.mjs [--pull]         # missing tools / credentials by name, runs/ size, free space
 node plugin/scripts/predeploy/run.mjs preflight [--check ID] [--json]   # fast verdicts only
+node plugin/scripts/predeploy/run.mjs blockers [--live] [--json]         # preflight + cheap blocking scanners; not the gate, no stamp (#T32)
 node plugin/scripts/predeploy/fastlane-cli.mjs check|permit|status   # fast lane (D076)
 node plugin/scripts/predeploy/run.mjs prune [--all]       # delete disposable run workspaces (agents may run this)
 node plugin/scripts/predeploy/record-deploy.mjs --outcome failed

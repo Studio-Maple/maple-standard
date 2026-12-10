@@ -7,6 +7,9 @@
  *                [--rebaseline-image-debt [--owner X --plan "..." --due YYYY-MM-DD]]   (see imagedebt.mjs)
  *   node run.mjs prune [--all] [--root DIR] [--json]   delete disposable run workspaces (see runs.mjs)
  *   node run.mjs doctor [--pull] [--json]               tools, credentials, runs/ size, free space
+ *   node run.mjs blockers [--root DIR] [--check ID ...] [--allow-dirty] [--pull] [--json] [--live]
+ *                                                       the preflight, then ONLY the cheap blocking scanners (#T32). Not the gate:
+ *                                                       no stamp, no gate report, no machine lock. Exit 0/1.
  *   node run.mjs preflight [--root DIR] [--check ID ...] [--allow-dirty] [--pull] [--json]
  *                                                       the fast verdicts only (seconds; gate-preflight.mjs). A gate
  *                                                       run starts with the same preflight and stops there (exit 1, no
@@ -31,7 +34,7 @@ import { recordGateRun } from "./claimed-green-ledger.mjs";
 import { GATE_VERSION, findProjectRoot, git, headSha, loadMapleConfig, nowIso, sevRank, stateDir, trackedDirty } from "./lib.mjs";
 import { liveScanDebt, reportPath, stampPath, writeJson } from "./state.mjs";
 import { beginRun, fmtGB, finishRun, preflight, pruneCli } from "./runs.mjs";
-import { runChecks } from "./check-runner.mjs";
+import { blockingOf, runPhases } from "./phases.mjs";
 import { gatePreflight, preflightLines, structuralFindings } from "./gate-preflight.mjs";
 import { acquire } from "../gate/machine-lock.mjs";
 
@@ -55,6 +58,20 @@ function parseArgs(argv) {
     else { console.error(`unknown argument: ${v}`); process.exit(2); }
   }
   return a;
+}
+
+/** The scan copy of the candidate plus the shared check context (also used by the blockers-only command). */
+function prepareCtx(root, pd, sha, runDir, args) {
+  const outDir = join(runDir, "out");
+  mkdirSync(outDir, { recursive: true });
+  const scanRoot = join(runDir, "tree");
+  exportTree(root, sha, scanRoot);
+  const ctx = makeCtx(root, pd, sha, outDir, scanRoot, args);
+  // Scanners auto-load their own ignore/config files from the tree (checkov even alongside --config-file).
+  // The scan copy never contains them, so a suppression file cannot hide a finding; suppression-audit
+  // still flags the tracked originals.
+  for (const f of ctx.listFiles(SCANNER_IGNORE_FILES)) rmSync(join(scanRoot, f), { force: true });
+  return ctx;
 }
 
 const SCANNER_IGNORE_FILES = /(^|\/)(\.checkov\.(ya?ml|baseline)|\.semgrepignore|\.snyk|\.trivyignore(\.yaml)?|trivy\.ya?ml|\.hadolint\.ya?ml|\.shellcheckrc)$/;
@@ -136,8 +153,10 @@ export async function main(argv, opts = {}) {
     const rest = argv.slice(1).filter((a, k, all) => a !== "--root" && all[k - 1] !== "--root");
     return pruneCli(rest, r, normalize(loadMapleConfig(r)), { pruneCmd: `node "${join(HERE, "run.mjs")}" prune --all` });
   }
-  const preflightOnly = argv[0] === "preflight";
+  const blockersMode = argv[0] === "blockers";
+  const preflightOnly = argv[0] === "preflight" || blockersMode;
   const args = parseArgs(preflightOnly ? argv.slice(1) : argv);
+  if (args.live && argv[0] === "preflight") { console.error("--live is not a preflight mode: use `blockers --live` for the cheap live checks (reachability, anonymous exposure probes)"); return 2; }
   const root = args.root ? findProjectRoot(args.root) : findProjectRoot(process.env.CLAUDE_PROJECT_DIR || process.cwd());
   if (!root) { console.error("no maple.config.json found"); return 2; }
   if (args.live && !preflightOnly) {
@@ -169,7 +188,7 @@ export async function main(argv, opts = {}) {
   const selected = pd.checks.filter((c) => !subset || args.checks.includes(c.id));
   const pf = await gatePreflight({ root, pd, sha, selected, subset, rebaseline: args.rebaseline, allowDirty: args.allowDirty, today, pull: args.pull || process.env.PREDEPLOY_PULL === "1", al, dl, idl, ...(opts.preflightSeams || {}) });
   const stamping = !subset && !dirty;
-  if (preflightOnly || !pf.ok) {
+  if ((preflightOnly && !(blockersMode && pf.ok)) || !pf.ok) {
     const head = `preflight — ${pf.ok ? "ok" : pf.failures.length + " failure(s)"} in ${(pf.ms / 1000).toFixed(1)}s on ${sha.slice(0, 8)} (${selected.length} check(s))`;
     if (args.json && preflightOnly) console.log(JSON.stringify({ sha, ...pf }, null, 2));
     else {
@@ -177,7 +196,7 @@ export async function main(argv, opts = {}) {
       for (const l of preflightLines(pf)) console.log(l);
       for (const n of pf.notes) console.log(`  preflight note: ${n}`);
     }
-    if (preflightOnly) return pf.ok ? 0 : 1;
+    if (preflightOnly) { if (blockersMode) console.log("blockers: stopped at the preflight - no scanner was started. Not the gate; no stamp."); return pf.ok ? 0 : 1; }
     if (stamping) {
       const rep = { version: GATE_VERSION, sha, ts: nowIso(), stage: "preflight", status: "fail", subset, dirty, policyRef: pd.policyRef || null, configHash: configHash(pd), totals: { blocking: pf.failures.length }, checks: [], blocking: pf.failures, preflight: pf };
       writeJson(reportPath(root, sha), rep);
@@ -188,6 +207,7 @@ export async function main(argv, opts = {}) {
     console.log("  (this run cannot issue a stamp: preflight failures are advisory; the run continues)");
   }
 
+  if (blockersMode) return blockersCommand({ args, today, root, pd, sha, al, dl, selected, pf, free: opts.free });
   const pre = preflight(root, pd, { pruneCmd: `node "${join(HERE, "run.mjs")}" prune --all`, log: (m) => console.log(m), free: opts.free });
   if (!pre.ok) { console.error(pre.message); return 2; }
   // #T31: the scanners are the heavy part - one gate at a time across all repos (re-entrant under a gate that already holds a slot).
@@ -206,22 +226,57 @@ export async function main(argv, opts = {}) {
   }
 }
 
+/**
+ * `run.mjs blockers` (#T32): the preflight, then ONLY the blockers phase, so a project can learn in a couple of minutes
+ * what a long gate would otherwise tell it at its end. It is NOT the gate: no stamp, and no <state>/reports/<sha>.json (a partial
+ * result must never sit where the gate's report belongs); it clears no live-scan debt (no live record is written).
+ * No machine gate lock: the blockers are light, read-only scanners over tracked files and git objects, and waiting behind another
+ * repo's 40-minute gate would defeat the point. The run workspace still has its own per-repo pid lock.
+ */
+async function blockersCommand({ args, today, root, pd, sha, al, dl, selected, pf, free }) {
+  console.log("blockers - the cheap blocking scanners only. NOT the gate: no stamp is issued, no gate report is written. Run /predeploy-gate for the real verdict.");
+  const pre = preflight(root, pd, { pruneCmd: `node "${join(HERE, "run.mjs")}" prune --all`, log: (m) => console.log(m), free });
+  if (!pre.ok) { console.error(pre.message); return 2; }
+  const run = beginRun(root, `blockers-${sha.slice(0, 12)}`);
+  let code = 2;
+  try {
+    const ctx = prepareCtx(root, pd, sha, run.dir, args);
+    const r = await runPhases(selected, pd, ctx, {
+      only: "blockers", say: (l) => console.log(l), judge: (rs) => blockingOf(rs, pd, { al, dl, today }),
+      log: (x) => console.log(`  ${x.findings.length ? "FAIL" : " ok "}  ${x.id}  (${x.findings.length} raw finding(s), ${(x.ms / 1000).toFixed(1)}s)`),
+    });
+    const blocking = r.blockerFindings;
+    for (const f of blocking.slice(0, 400)) console.log(`  [${f.check}] ${f.id} ${f.location || ""} - ${String(f.message).split("\n")[0].slice(0, 160)}`);
+    let live = { ok: true, findings: [], lines: [] };
+    if (args.live) {
+      const { livePreflight } = await import("./livescan.mjs");
+      live = await livePreflight({ root, pd, today });
+      for (const l of live.lines) console.log(l);
+    }
+    const ok = blocking.length === 0 && live.ok;
+    if (args.json) console.log(JSON.stringify({ sha, mode: "blockers", gate: false, stamp: false, ok, phases: r.phases, notRun: r.notRun, blocking, live: args.live ? { ok: live.ok, blocking: live.findings } : undefined }, null, 2));
+    console.log(`\nBLOCKERS ${ok ? "CLEAN" : "FAILED"}: ${blocking.length + live.findings.length} blocking finding(s) in ${r.timing.wallMs / 1000 | 0}s. This is not the gate and issued no stamp${ok ? "; the long scanners have not run" : ""}.`);
+    code = ok ? 0 : 1;
+    return code;
+  } finally {
+    const done = finishRun(run, { sha, exit: code });
+    if (!args.json) console.log(`run workspace pruned (${fmtGB(done.freedBytes)} freed): ${run.dir}`);
+  }
+}
+
 async function gateBody({ args, today, root, pd, subset, dirty, sha, al, dl, idl, selected, pf, runDir }) {
-  const outDir = join(runDir, "out");
-  mkdirSync(outDir, { recursive: true });
-  const scanRoot = join(runDir, "tree");
-  exportTree(root, sha, scanRoot);
-  const ctx = makeCtx(root, pd, sha, outDir, scanRoot, args);
+  const ctx = prepareCtx(root, pd, sha, runDir, args);
   // A rebaseline snapshots third-party images only: our own images are never debt, so do not build/scan them.
   if (args.rebaseline) ctx.onlyImages = new Set(trivyPins(pd).filter((p) => !pd.imageDebt.ownImages.includes(p.name)).map((p) => p.name));
-  // Scanners auto-load their own ignore/config files from the tree (checkov even alongside --config-file).
-  // The scan copy never contains them, so a suppression file cannot hide a finding; suppression-audit
-  // still flags the tracked originals.
-  for (const f of ctx.listFiles(SCANNER_IGNORE_FILES)) rmSync(join(scanRoot, f), { force: true });
 
   console.log(`predeploy gate — ${pd.policyRef ? "policy " + pd.policyRef + " — " : ""}${selected.length} check(s) on ${sha.slice(0, 8)}${dirty ? " (DIRTY — no stamp)" : ""}`);
   console.log(`  ${pd.concurrency} at a time; lines print as checks finish`);
-  const { results, timing } = await runChecks(selected, pd, ctx, {
+  // #T32: the cheap blocking scanners run first; a blocking finding there (after the severity floor, decisions and allowlist)
+  // stops a run that could stamp before any long scanner starts. A run that cannot stamp (subset, dirty) runs everything.
+  const { results, timing, phases, stoppedAt, notRun } = await runPhases(selected, pd, ctx, {
+    stopOnBlock: !subset && !dirty && !args.rebaseline,
+    say: (l) => console.log(l),
+    judge: (rs) => blockingOf(rs, pd, { al, dl, today }),
     log: (r) => console.log(`  ${r.findings.length ? "FAIL" : " ok "}  ${r.id}  (${r.findings.length} raw finding(s), ${(r.ms / 1000).toFixed(1)}s${r.queuedMs >= 1000 ? `, queued ${(r.queuedMs / 1000).toFixed(0)}s` : ""})`),
   });
 
@@ -275,6 +330,8 @@ async function gateBody({ args, today, root, pd, subset, dirty, sha, al, dl, idl
     imageDebt: imageDebt ? { total: imageDebt.total, imagesWithDebt: imageDebt.imagesWithDebt, dueEarliest: imageDebt.dueEarliest, rule: imageDebt.rule, images: imageDebt.images } : null,
     imageDebtHash: idl ? imageDebtHash(idl) : null,
     version: GATE_VERSION, sha, ts: nowIso(), subset, dirty, policyRef: pd.policyRef || null,
+    ...(stoppedAt ? { stage: stoppedAt, stoppedEarly: true, notRun } : {}),
+    phases,
     configHash: configHash(pd), allowlistHash: allowlistHash(al), decisionsHash: decisionsHash(dl),
     status: allBlocking.length === 0 ? "pass" : "fail",
     totals: { blocking: allBlocking.length, allowlisted: allowed.length, decisionBacked: decided.backed.length, imageDebt: imageDebt ? imageDebt.total : 0 },
@@ -305,7 +362,7 @@ async function gateBody({ args, today, root, pd, subset, dirty, sha, al, dl, idl
     console.log(`report: ${reportPath(root, sha)}`);
   }
 
-  if (allBlocking.length === 0 && !subset && !dirty) {
+  if (allBlocking.length === 0 && !subset && !dirty && !stoppedAt) {
     const ttl = pd.stampTtlHours * 3600000;
     const remote = perCheck.map((c) => c.meta).filter(Boolean);
     writeJson(stampPath(root, sha), {
@@ -326,6 +383,7 @@ async function gateBody({ args, today, root, pd, subset, dirty, sha, al, dl, idl
   for (const l of decisionSummary.lines) console.log(l);
     for (const l of debtLines) console.log(l);
   for (const l of baseline.lines) console.log(l);
+  if (stoppedAt) console.log(`\nGATE STOPPED AT THE ${stoppedAt.toUpperCase()} PHASE: ${notRun.length} long check(s) were not started (${notRun.join(", ") || "none"}). Fix the findings above, re-run; or run \`run.mjs blockers\` to repeat just this phase.`);
   console.log(`\nGATE FAILED: ${allBlocking.length} blocking finding(s) across ${new Set(allBlocking.map((f) => f.check)).size} check(s). No stamp.`);
   return 1;
 }
