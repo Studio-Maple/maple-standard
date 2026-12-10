@@ -5,6 +5,10 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.37.1] - 2026-12-10
+
+Plugin v0.37.1: a session can say it is waiting (`/ticket wait`).
+
 - **`/ticket wait "<on what>"`.** Posts a `WAITING: <on what>` log entry (the desk treats a ticket whose latest entry starts with it as waiting: no idle notices, pushes or keep-warm pings; any later non-`WAITING:` entry ends it). The heartbeat nudge and the Stop log-block stay quiet while waiting; `/ticket log`, `done`, a new bind or the first bound write clears it locally; `/ticket log "WAITING: ..."` is treated as a wait. #T29
 
 ## [0.37.0] - 2026-12-10
