@@ -27,7 +27,7 @@ try {
   check("set rejects invalid key", r.status !== 0 && /invalid task field/.test(r.stderr));
   r = run(["--root", repo, "set", "107", "status=nope"], env);
   check("set rejects invalid status", r.status !== 0 && /invalid status/.test(r.stderr));
-  r = run(["--root", repo, "done", "107"], env);
+  r = run(["--root", repo, "done", "107", "--no-evidence", "--why", "test fixture, no code"], env);
   check("done checks box and status", r.status === 0 && /- \[x\] \*\*#T107/.test(readFileSync(tasks, "utf8")) && /status: done/.test(readFileSync(tasks, "utf8")), r.stderr.trim());
   r = run(["--root", repo, "title", "107", "Renamed task"], env);
   check("title renames task", r.status === 0 && /#T107 — Renamed task\.\*\*/.test(readFileSync(tasks, "utf8")), r.stderr.trim());
@@ -47,7 +47,7 @@ try {
   check("intentFolder present: list reads <intentRepo>/<folder>/tasks.md", r.status === 0 && /#T2 \[open\] Folder task/.test(r.stdout) && !/Top task/.test(r.stdout), r.stderr.trim());
   r = run(["--root", mk("p-nofolder", { intentRepo: mi }), "list"], env);
   check("intentFolder absent: list reads <intentRepo>/tasks.md (unchanged)", r.status === 0 && /#T1 \[open\] Top task/.test(r.stdout) && !/Folder task/.test(r.stdout), r.stderr.trim());
-  r = run(["--root", mk("p-done", { intentRepo: mi, intentFolder: "appa" }), "done", "2"], env);
+  r = run(["--root", mk("p-done", { intentRepo: mi, intentFolder: "appa" }), "done", "2", "--no-evidence", "--why", "test fixture"], env);
   check("intentFolder present: done writes the folder ledger only", r.status === 0 && /- \[x\] \*\*#T2/.test(readFileSync(join(mi, "appa", "tasks.md"), "utf8")) && /- \[ \] \*\*#T1/.test(readFileSync(join(mi, "tasks.md"), "utf8")), r.stderr.trim());
   // strict args (#T17): help prints usage and exits 0, an unknown flag exits 2, neither touches a ledger
   const ledgerBefore = readFileSync(tasks, "utf8");
@@ -107,7 +107,7 @@ try {
     let q = run(["--root", p, "set", "5", "planned=2026-12-15", "area=release", "why=Short reason"], env);
     let t5 = readFileSync(f, "utf8");
     check("set keeps nested ask: options verbatim and in place; a new field lands after the whole block, never between ask: and its options", q.status === 0 && t5.includes("  ask:\n    - Deploy now — ships tonight: see notes (recommended)\n    - Not yet — wait for Monday\n") && /wait for Monday\n  area: release\n/.test(t5) && /planned: 2026-12-15/.test(t5) && /why: Short reason/.test(t5), q.stderr.trim() + t5);
-    q = run(["--root", p, "done", "5"], env);
+    q = run(["--root", p, "done", "5", "--no-evidence", "--why", "test fixture"], env);
     t5 = readFileSync(f, "utf8");
     check("done keeps the ask: block verbatim", q.status === 0 && t5.includes("  ask:\n    - Deploy now — ships tonight: see notes (recommended)\n    - Not yet — wait for Monday\n") && /- \[x\] \*\*#T5/.test(t5) && /#T6 — Next/.test(t5), q.stderr.trim());
     writeFileSync(f, "# Tasks\n\n## Inbox\n\n- [ ] #T9 Plain line without the bold title\n", "utf8");

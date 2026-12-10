@@ -4,11 +4,14 @@
 // (pre-existing ones never block an unrelated edit, so the backfill period works). Bash / PowerShell: a redirect,
 // tee, `sed -i` or Set-/Add-Content that writes the ledger cannot be validated before it runs, so it is refused and
 // the session is pointed at task.mjs (which validates) or the Edit tool. `node task.mjs ...` itself is not a write
-// target in the command line, so it passes. Mode: maple.config.json hooks.ledgerGuard off | warn | deny (default deny).
+// target in the command line, so it passes. Close rule (text level only): an edit that flips an open task to done without
+// `landed: <sha>` (or `evidence: none` + `why:`) on that task is refused with the message task.mjs prints; git ancestry is
+// checked only by task.mjs, and tasks already closed are never re-checked. Mode: maple.config.json hooks.ledgerGuard off | warn | deny (default deny).
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import process from "node:process";
 import { EXAMPLE, formatViolations, newViolations } from "../../scripts/docs/check-ledger.mjs";
+import { closeRefusal, newCloseProblems } from "../../scripts/docs/lib/close-evidence.mjs";
 import { intentLedgerPath } from "../../scripts/docs/lib/intent.mjs";
 import { isAbsPath, normPath } from "./shell.mjs";
 import { realish } from "./write-scope-guard.mjs";
@@ -67,8 +70,10 @@ export function check(ctx) {
     if (after === null) return undefined;
     const before = existsSync(file) ? readFileSync(file, "utf8") : "";
     const added = newViolations(before, after, process.env.MAPLE_TODAY || undefined);
-    if (!added.length) return undefined;
-    return verdict(`Ledger write blocked (flow rule D096, owner-session rule D098): this edit adds ${added.length} violation(s) to the tasks ledger:\n${formatViolations(added)}\n${EXAMPLE}. Fix the text of the edit, or use \`node plugin/scripts/docs/task.mjs set|add\`.`);
+    const closes = newCloseProblems(before, after);
+    const closeText = closes.map((c) => closeRefusal(c.id, c.problem)).join("\n");
+    if (!added.length) return closes.length ? verdict(`Ledger write blocked: ${closeText}\nOr put the field in the same edit.`) : undefined;
+    return verdict(`Ledger write blocked (flow rule D096, owner-session rule D098): this edit adds ${added.length} violation(s) to the tasks ledger:\n${formatViolations(added)}\n${EXAMPLE}. Fix the text of the edit, or use \`node plugin/scripts/docs/task.mjs set|add\`.${closes.length ? `\n${closeText}` : ""}`);
   }
   if (ctx.tool !== "Bash" && ctx.tool !== "PowerShell") return undefined;
   for (const seg of ctx.segments()) {

@@ -10,9 +10,10 @@ import { setTaskFields } from "../agent-wt/task-fields.mjs";
 import { intentLedgerPath, resolvePmSession } from "./lib/intent.mjs";
 import { askLines, setTaskBlock } from "./lib/task-blocks.mjs";
 import { EXAMPLE, isClosed, problemsOf, tasksIn } from "./check-ledger.mjs";
+import { SHA_RE, ancestorOfTarget, closeRefusal, codeRepoOf, evidenceNone, evidenceProblem, isDone, landedSha } from "./lib/close-evidence.mjs";
 
 const STATUSES = new Set(["open", "in progress", "blocked", "review", "done", "failed", "cancelled"]);
-const KEYS = new Set(["status", "priority", "area", "plain", "goal", "size", "worktree", "landed", "blocks", "by", "planned", "due", "depends", "parent", "phases", "phase", "waits", "why"]);
+const KEYS = new Set(["status", "priority", "area", "plain", "goal", "size", "worktree", "landed", "blocks", "by", "planned", "due", "depends", "parent", "phases", "phase", "waits", "why", "evidence"]);
 const DATE_KEYS = new Set(["planned", "due"]);
 const taskLine = /^- \[([ x])\] \*\*#T(\d+) — (.*?)\.\*\*(.*)$/;
 
@@ -23,7 +24,11 @@ const USAGE = `usage: task.mjs [--root <repo> | --app <tenant>] <command> [args]
   set <ID> --ask "<question>" --option "<label> — <detail>" --option "<label> — <detail>" [--option ...]
         owner question: sets \`waits: owner — <question>\` and the \`ask:\` block; the FIRST --option is the recommended one (2-4 options)
   set <ID> --step "<what the owner must do>" [--step ...]   action steps (\`steps:\` block); combine with why=... and waits="owner — ..."
-  done <ID>
+  done <ID>      closes the task; needs evidence (the close rule): \`landed: <sha>\` on the task, with that sha an ancestor of the target branch
+                 (repo.devBranch, else the remote default; checked in the CODE repo), OR \`evidence: none\` with a \`why:\` line
+  done <ID> --landed <sha>                       sets \`landed: <sha>\`, checks it, and closes in one command
+  done <ID> --no-evidence --why "<reason>"       work with no code change (decision, research, owner action): sets \`evidence: none\` + \`why:\` and closes
+                 \`set <ID> status=done\` follows the same rule. Tasks already closed are never re-checked.
   title <ID> "<new title>"
   --help, -h: this text`;
 class UsageError extends Error { exitCode = 2; }
@@ -73,10 +78,12 @@ function parse(argv) {
   const args = [];
   // Strict flags over the WHOLE argv: help anywhere prints usage; any flag outside the known set is a usage error (exit 2).
   // Task IDs and key=value pairs never start with "-", so this cannot swallow a legitimate argument.
-  const VALUE_FLAGS = new Set(["--root", "--app", "--status", "--body", "--section", "--planned", "--by", "--set", "--ask", "--option", "--step"]);
+  const VALUE_FLAGS = new Set(["--root", "--app", "--status", "--body", "--section", "--planned", "--by", "--set", "--ask", "--option", "--step", "--landed", "--why"]);
+  const BOOL_FLAGS = new Set(["--no-evidence"]);
   if (argv.includes("--help") || argv.includes("-h")) return { help: true };
   for (let i = 0; i < argv.length; i++) {
     if (VALUE_FLAGS.has(argv[i])) i++;
+    else if (BOOL_FLAGS.has(argv[i])) continue;
     else if (argv[i].startsWith("-")) usageFail(`unknown flag: ${argv[i]}`);
   }
   for (let i = 0; i < argv.length; i++) {
@@ -111,6 +118,26 @@ function enforceFlow(beforeText, afterText, ref, today) {
   const had = new Set(before ? problemsOf(before, today).errors : []);
   const added = problemsOf(after, today).errors.filter((e) => !had.has(e));
   if (added.length) fail(`refused (ledger flow rule D096, owner-session rule D098) for ${ref}:\n  - ${added.join("\n  - ")}\n  ${EXAMPLE}`);
+}
+/**
+ * Close rule: a task newly closed as done needs `landed: <sha>` (an ancestor of the target branch, checked in the CODE repo
+ * `root`) or `evidence: none` + `why:`. `fields` are the task's fields as they will be after the write.
+ * `unchecked` (only for `--app` with `--landed`): no code repo resolvable, so accept the sha as given and say so.
+ * @returns {string} an extra note for the output ("" when nothing to add); throws when the close is refused.
+ */
+function enforceClose(root, ref, fields, { unchecked = false } = {}) {
+  const problem = evidenceProblem(fields);
+  if (problem) fail(closeRefusal(ref, problem));
+  if (evidenceNone(fields)) return "";
+  const sha = landedSha(fields.landed);
+  const repo = codeRepoOf(root);
+  if (!repo) {
+    if (unchecked) return `note: ancestry of ${sha} was not checked (no code repo resolvable from this app; the sha is recorded as given)`;
+    fail(closeRefusal(ref, `git cannot answer: ${root} is not inside a git repository, so landing of ${sha} could not be checked (run from the code repo, or pass --root <code repo>)`));
+  }
+  const res = ancestorOfTarget(repo, sha);
+  if (!res.ok) fail(closeRefusal(ref, res.why));
+  return "";
 }
 function write(file, text) { writeFileSync(file, text, "utf8"); }
 /**
@@ -198,19 +225,40 @@ export async function run(argv, env = process.env) {
     const clearsBy = fields.some(([k, v]) => k === "by" && !v.trim());
     if (clearsBy && !isClosed(tasksIn(next).find((t) => t.id === ref))) fail(`refused (owner-session rule D098) for ${ref}: \`by:\` cannot be cleared on an open task; name the owner session instead (set ${ref} by="pm-myapp").`);
     enforceFlow(text, next, ref, env.MAPLE_TODAY || undefined);
+    const before = tasksIn(text).find((t) => t.id === ref), after = tasksIn(next).find((t) => t.id === ref);
+    if (after && isDone(after) && !(before && isDone(before))) enforceClose(root, ref, after.fields);
     write(file, next);
     return `Updated ${ref}: ${[...fields.map(([k, v]) => `${k}=${v}`), ...(ask !== undefined ? [`ask=${options.length} options`] : []), ...(steps.length ? [`steps=${steps.length}`] : [])].join(", ")}`;
   }
   if (verb === "done") {
-    const ref = taskRef(rest[0]);
-    if (rest.length !== 1) fail("usage: done <ID>");
+    const ref = taskRef(rest.shift());
+    let landed, why, noEvidence = false;
+    for (let i = 0; i < rest.length; i++) {
+      if (rest[i] === "--landed") landed = rest[++i] ?? fail("--landed requires a commit sha");
+      else if (rest[i] === "--why") why = rest[++i] ?? fail("--why requires the reason");
+      else if (rest[i] === "--no-evidence") noEvidence = true;
+      else fail("usage: done <ID> [--landed <sha> | --no-evidence --why \"<reason>\"]");
+    }
+    if (landed !== undefined && noEvidence) fail("use either --landed <sha> or --no-evidence, not both");
+    if (landed !== undefined && !SHA_RE.test(landed.trim())) fail(`invalid --landed ${landed} (a commit sha of 7-40 hex characters)`);
+    if (why !== undefined && !noEvidence) fail("--why goes with --no-evidence");
+    if (noEvidence && !String(why ?? "").trim()) fail("--no-evidence needs --why \"<what was done instead of a code change>\"");
+    if (noEvidence && why.length > 600) fail(`--why is ${why.length} chars (cap 600); keep it to one short line`);
     let text = readFileSync(file, "utf8");
     const task = requireTask(text, ref);
+    const extra = [];
+    let note = "";
+    if (!isDone(task)) {
+      if (landed !== undefined) extra.push(["landed", landed.trim()]);
+      if (noEvidence) extra.push(["evidence", "none"], ["why", why.trim().replace(/s+/g, " ")]);
+      note = enforceClose(root, ref, { ...task.fields, ...Object.fromEntries(extra) }, { unchecked: Boolean(parsed.app) && landed !== undefined });
+    }
     const lines = text.split(/\r?\n/);
     lines[task.line] = lines[task.line].replace("- [ ]", "- [x]");
     text = lines.join(text.includes("\r\n") ? "\r\n" : "\n");
-    write(file, setTaskFields(text, ref, [["status", "done"]]));
-    return `Done: ${ref}`;
+    write(file, setTaskFields(text, ref, [...extra, ["status", "done"]]));
+    return `Done: ${ref}${note ? `
+${note}` : ""}`;
   }
   if (verb === "title") {
     const ref = taskRef(rest.shift());

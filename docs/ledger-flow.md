@@ -6,7 +6,7 @@ tags: [ledger, tasks, hooks, enforcement]
 timestamp: 2026-12-09
 audience: agents and the owner writing or backfilling tasks.md
 authoritative_for: [the ledger flow rule syntax, the validator, its three enforcement points]
-code: [plugin/scripts/docs/check-ledger.mjs, plugin/scripts/docs/task.mjs, plugin/scripts/docs/install-ledger-hook.mjs, plugin/hooks/guards/ledger-guard.mjs, plugin/scripts/docs/lib/intent.mjs, plugin/scripts/docs/check-ledger.test.mjs, plugin/scripts/docs/check-ledger-owner-wait.test.mjs, plugin/scripts/docs/lib/task-blocks.mjs]
+code: [plugin/scripts/docs/check-ledger.mjs, plugin/scripts/docs/task.mjs, plugin/scripts/docs/install-ledger-hook.mjs, plugin/hooks/guards/ledger-guard.mjs, plugin/scripts/docs/lib/intent.mjs, plugin/scripts/docs/check-ledger.test.mjs, plugin/scripts/docs/check-ledger-owner-wait.test.mjs, plugin/scripts/docs/lib/task-blocks.mjs, plugin/scripts/docs/lib/close-evidence.mjs, plugin/scripts/docs/close-evidence.test.mjs]
 ---
 # Ledger flow rule
 
@@ -65,6 +65,24 @@ refused. The value runs to the end of the field, so multi-word names need no quo
 - Same added-only enforcement as D096 (`check-ledger.mjs`, `ledger-guard`, pre-commit hook): an old by-less task never
   blocks an unrelated edit while ledgers backfill; a new open task without `by:`, or an edit that makes it `owner`/`me`, is refused.
 
+## Closing a task needs evidence (`landed:`)
+
+A task closes as `done` only with proof that the work reached the target branch, or an honest note that there was no code change:
+
+- `landed: <sha>` on the task, where the sha is an ancestor of the project's target branch. The target is resolved like the land scripts do: `maple.config.json` `repo.devBranch`, else `repo.prodBranch`, else the remote's default branch, else `main`. The check runs in the CODE repo (the `--root` / cwd project, never the intent repo), with `git merge-base --is-ancestor` against `<remote>/<branch>` as it is (no fetch), then against the local branch. If git cannot answer (unknown sha, no such branch, not a git repo) the close is refused rather than guessed.
+- OR `evidence: none` together with a `why:` line, for work with no code change (a decision, research, an owner action).
+
+```
+node plugin/scripts/docs/task.mjs done T5 --landed <sha>                       # sets landed: <sha>, checks it, closes
+node plugin/scripts/docs/task.mjs done T5 --no-evidence --why "<reason>"       # sets evidence: none + why:, closes
+node plugin/scripts/docs/task.mjs set T5 status=done landed=<sha>              # same rule on the set path
+```
+
+- A refusal names the missing field and prints those commands. `maple-land.sh` writes `landed: <date> <short sha>` (the landed tip) on the task when its branch was started with `--task`, so a later plain `done T5` passes; land never closes the task.
+- `--app <tenant>` from another repo: when no code repo is resolvable, `done --landed <sha>` records the sha as given and prints one line saying ancestry was not checked. A sha that only sits in the field is refused in that case.
+- Only NEW closes are checked. A task already `done` (or a checked box) is never re-validated, and `check-ledger` does not error on old closed entries. `cancelled` needs no evidence.
+- `ledger-guard` has the text-level half: an Edit/Write that flips an open task to done (status or box) without `landed:` carrying a sha, or `evidence: none` + `why:`, on that task is denied with the same message. It does not run git.
+
 ## Use
 
 ```
@@ -77,7 +95,7 @@ node plugin/scripts/docs/check-ledger.mjs docs/tasks.md [--warn] [--json]   # `#
 
 ## Enforcement points
 
-1. **`task.mjs`**: `add` without a planned date is refused before an ID is allocated; `set` is refused when the task gains
+1. **`task.mjs`**: `done` / `set status=done` need close evidence (above); `add` without a planned date is refused before an ID is allocated; `set` is refused when the task gains
    a violation it did not have (so `status=blocked` needs depends/waits, and removing the only trigger is refused). The
    error names what to add, with an example.
 2. **PreToolUse `ledger-guard`** (plugin hook, D065): Write/Edit/MultiEdit on the file named by `maple.config.json`

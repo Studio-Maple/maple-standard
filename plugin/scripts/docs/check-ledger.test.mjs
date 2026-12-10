@@ -200,7 +200,7 @@ try {
   check("set planned works", p.status === 0 && /planned: 2026-12-15/.test(readFileSync(tasks, "utf8")), p.stderr);
   p = t("set", "1", "status=cancelled");
   check("cancelled needs neither field", p.status === 0, p.stderr);
-  p = t("done", "2");
+  p = t("done", "2", "--no-evidence", "--why", "fixture, no code");
   check("done needs neither field", p.status === 0, p.stderr);
 
   // --- PreToolUse guard
