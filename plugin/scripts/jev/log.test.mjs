@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { logDecision, readDecisions } from "./log.mjs";
@@ -22,7 +23,29 @@ try {
   check("stamps a timestamp", typeof records[0].ts === "string" && records[0].ts.length > 0);
   check("preserves fields", records[1].executor === "opus" && records[1].confidence === 0.9);
 
-  check(".gitignore gets a .maple/ entry", readFileSync(join(sandbox, ".gitignore"), "utf8").includes(".maple/"));
+  check("outside git: no .gitignore is written", !existsSync(join(sandbox, ".gitignore")));
+
+  // In a git checkout the log lives at the TOP level, whatever sub-folder the caller ran from,
+  // and no .gitignore is ever written in a sub-folder (that dirtied main checkouts).
+  const repo = join(sandbox, "repo");
+  const sub = join(repo, "runner", "src");
+  mkdirSync(sub, { recursive: true });
+  const g = (...a) => spawnSync("git", a, { cwd: repo, encoding: "utf8" });
+  g("init", "-q");
+  logDecision(sub, { kind: "route", executor: "sonnet" });
+  check("sub-folder call: log is at the top level", existsSync(join(repo, ".maple", "jev-decisions.jsonl")));
+  check("sub-folder call: nothing is written in the sub-folder", !existsSync(join(sub, ".gitignore")) && !existsSync(join(sub, ".maple")));
+  check("top-level .gitignore gets .maple/ when git did not ignore it", readFileSync(join(repo, ".gitignore"), "utf8").includes(".maple/"));
+  check("readDecisions from the sub-folder finds it", readDecisions(sub).length === 1);
+  check("git status shows only the .gitignore", g("status", "--porcelain").stdout.trim() === "?? .gitignore");
+
+  const repo2 = join(sandbox, "repo2");
+  mkdirSync(join(repo2, "app", "src"), { recursive: true });
+  spawnSync("git", ["init", "-q"], { cwd: repo2 });
+  writeFileSync(join(repo2, ".gitignore"), ".maple/\n");
+  const before = readFileSync(join(repo2, ".gitignore"), "utf8");
+  logDecision(join(repo2, "app", "src"), { kind: "route", executor: "sonnet" });
+  check("already ignored: .gitignore is left alone, none added below", readFileSync(join(repo2, ".gitignore"), "utf8") === before && !existsSync(join(repo2, "app", "src", ".gitignore")) && !existsSync(join(repo2, "app", ".gitignore")));
 
   // Never throws even with a garbage line in the file.
   const path = join(sandbox, ".maple", "jev-decisions.jsonl");

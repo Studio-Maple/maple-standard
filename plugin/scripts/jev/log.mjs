@@ -3,19 +3,43 @@
  * log.mjs — local JSONL decision log so routing/validation quality can be
  * reviewed later (plugin/scripts/jev/report.mjs reads this back).
  *
- * Lives at `<root>/.maple/jev-decisions.jsonl`, gitignored (see the
- * .gitignore append below — mirrors maple-start.sh's own
- * maple_ensure_gitignored self-heal pattern for `.worktrees/`). Never
+ * Lives at `<git top level>/.maple/jev-decisions.jsonl` (see logHome), gitignored:
+ * the top-level .gitignore gets a `.maple/` line only when git does not already
+ * ignore it, and no .gitignore is ever written in a sub-folder. Never
  * throws: a logging failure must not break the routing/validation call it
  * is recording.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 const DIR_NAME = ".maple";
 const FILE_NAME = "jev-decisions.jsonl";
 
-function ensureGitignored(root) {
+const git = (cwd, args) => {
+  try {
+    const r = spawnSync("git", args, { cwd, encoding: "utf8", windowsHide: true, timeout: 4000 });
+    return r.status === 0 ? String(r.stdout).trim() : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Where the log lives: the top of the git checkout that contains `root`, never the
+ * sub-folder a caller happened to run from. Callers pass their cwd; writing
+ * `.maple/` plus a `.gitignore` there dirtied main checkouts (a desk that needs a
+ * clean tree refused to start). Outside git, `root` itself.
+ */
+export function logHome(root) {
+  const top = existsSync(root) ? git(root, ["rev-parse", "--show-toplevel"]) : null;
+  return { home: top || root, inGit: Boolean(top) };
+}
+
+/** Appends `.maple/` to the top-level .gitignore only when git does not already ignore it. Never writes a .gitignore anywhere else. */
+function ensureGitignored(home) {
+  if (git(home, ["check-ignore", "-q", `${DIR_NAME}/x`]) !== null) return; // already ignored (exit 0)
+  const root = home;
   const giPath = join(root, ".gitignore");
   const entry = `${DIR_NAME}/`;
   try {
@@ -36,10 +60,11 @@ function ensureGitignored(root) {
  */
 export function logDecision(root, record) {
   try {
-    const dir = join(root, DIR_NAME);
+    const { home, inGit } = logHome(root);
+    const dir = join(home, DIR_NAME);
     if (!existsSync(dir)) {
       mkdirSync(dir, { recursive: true });
-      ensureGitignored(root);
+      if (inGit) ensureGitignored(home);
     }
     const line = `${JSON.stringify({ ts: new Date().toISOString(), ...record })}\n`;
     appendFileSync(join(dir, FILE_NAME), line, "utf8");
@@ -50,7 +75,7 @@ export function logDecision(root, record) {
 
 /** @param {string} root @returns {object[]} */
 export function readDecisions(root) {
-  const path = join(root, DIR_NAME, FILE_NAME);
+  const path = join(logHome(root).home, DIR_NAME, FILE_NAME);
   if (!existsSync(path)) return [];
   try {
     return readFileSync(path, "utf8")
