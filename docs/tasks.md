@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T59 — Ledger: a cancelled task is a closed entry.** Pilot: 437 of 472 open-looking entries in one ledger were cancelled; cancelling leaves the checkbox open. The writer marks a cancelled task closed (checked box, status cancelled) and sweeps it like a done one; the pre-commit refuses an open box with status cancelled on new and changed entries; a one-time migration command converts existing ones and passes the bulk-loss rule because nothing open vanishes. Tests incl. the migration on a fixture ledger.
+  planned: 2026-12-14
+  by: plugin CEO
+
 - [ ] **#T58 — Owner wait needs options or steps.** Owner: no waiting on him without an action item or a guide. /ticket wait --owner, task.mjs waits=owner and the ledger pre-commit refuse an owner wait that carries neither an ask with 2 to 4 options nor steps. No skip flag. The pre-commit checks new and changed entries only. Built together with #T55. Negative tests: bare prose question, one option, five options, empty steps.
   planned: 2026-12-14
   by: plugin CEO
