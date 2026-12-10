@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T30 — drive.mjs may write .maple/proof and a .gitignore outside the git top level.** plugin/scripts/drive/drive.mjs line ~59 appends to join(root, '.gitignore'). If root can be a sub-folder (as happened with the jev decision log), it dirties the checkout. Check how root is resolved, pin it to the git top level like jev/log.mjs logHome, add a test. Also the reason drive proof once landed in a worktree's .maple (see #T25).
+  planned: 2026-12-11
+  by: plugin CEO
+
 - [ ] **#T29 — Session ticket: a waiting state the desk understands.** The desk's idle notices told sessions to run /ticket wait, which the CLI does not have (only bind, new, log, done). Decide with the MapleWork PM whether a wait state is needed (a bound session that says what it waits on, so idle notices and pushes skip it) or whether /ticket log is enough; then build or close. The notice text is being corrected desk-side.
   planned: 2026-12-12
   by: plugin CEO
