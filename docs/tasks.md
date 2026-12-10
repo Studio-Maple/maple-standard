@@ -15,6 +15,14 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T37 — Live scan: the configured user agent never reaches ZAP.** predeploy live userAgent is used by the reachability and header probes but buildPlan/containerScript never pass it to ZAP, so a bot-protected site can show the probes and ZAP different pages. Pass it to ZAP (or document that it is probe-only) and add a test on the generated plan.
+  planned: 2026-12-12
+  by: plugin CEO
+
+- [ ] **#T36 — maple-land: a pre-push hook rejection is not a non-fast-forward.** When the pre-push hook declines the push, the land queue reports 'push rejected (non-ff: target moved)', retries the batch 3 times and ends with 'target keeps moving'. Classify git push failures: hook declined (stop at once, show the hook output, no retry), non-fast-forward (retry as today), other (stop). Tests with a fixture hook that exits 1.
+  planned: 2026-12-11
+  by: plugin CEO
+
 - [ ] **#T35 — Owner approvals: close the gaps an agent could walk through.** Audit 2026-12-10: (1) fast-lane --owner-approved is free text any session can pass, no terminal check; (2) allowlist, decisions and image-debt files ask on Write/Edit but shell writes are not guarded; (3) the emergency override script is protected only by its terminal check, not by the hook; (4) the prod-migration approval is reusable until expiry, not single-use; (5) no approval record is signed. Fix 1-4 with hook rules and tests; 5 goes with #T34.
   planned: 2026-12-12
   by: plugin CEO
