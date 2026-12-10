@@ -5,6 +5,10 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.38.1] - 2026-12-10
+
+Plugin v0.38.1: a land gate takes the machine lock whatever the project's gate command is.
+
 - **`/wt-land` takes the machine-wide gate lock around a project's own gate command.** A consuming project whose `ci.tiers.<tier>` is its own script (not this repo's `ci-local.sh`) ran the land gate with a bare `eval` and never took a slot. New `maple_run_gate` (`maple-lib.sh`) runs the command under `machine-lock.mjs run`; used by `maple-land.sh --no-push` and the queue's batch/bisect gates (label `land <slug>` / `land batch of N`), and by the `/sweep-errors`, `/sweep-quality`, `/burn-backlog` gate steps. Missing node or `machine-lock.mjs` fails the land; a lock wait cap returns the batch with "gate did not run" instead of bisecting. Tests in `land-queue.integration.test.mjs` (temp `MAPLE_GATE_LOCK_DIR`).
 
 ## [0.38.0] - 2026-12-10
