@@ -19,17 +19,20 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
   planned: 2026-12-12
   by: plugin CEO
 
-- [ ] **#T28 — maple-reap aborts a grep on every leftover dir.** maple-reap.sh around line 272: the here-string grep (grep -qiF ... <<< "$registered") prints 'Aborted' for every leftover directory on Windows Git Bash. The reap still completes, but the check it feeds cannot be trusted. Reproduce with leftover dirs under .worktrees, fix (likely a here-string/pipe issue with a large or empty value), add a test.
+- [x] **#T28 — maple-reap aborts a grep on every leftover dir.** maple-reap.sh around line 272: the here-string grep (grep -qiF ... <<< "$registered") prints 'Aborted' for every leftover directory on Windows Git Bash. The reap still completes, but the check it feeds cannot be trusted. Reproduce with leftover dirs under .worktrees, fix (likely a here-string/pipe issue with a large or empty value), add a test.
   planned: 2026-12-11
   by: plugin CEO
+  status: done
 
-- [ ] **#T27 — Guard hooks fail open silently on a malformed payload.** A PreToolUse payload that does not parse makes guard.mjs exit 0 with no event, so a broken payload looks the same as an allow. Keep failing open (a hook bug must not stop work) but record it: write one event (kind pretool, verdict payload-error) and a stderr line. Add a test. Found by a block-mode probe on 2026-12-10.
+- [x] **#T27 — Guard hooks fail open silently on a malformed payload.** A PreToolUse payload that does not parse makes guard.mjs exit 0 with no event, so a broken payload looks the same as an allow. Keep failing open (a hook bug must not stop work) but record it: write one event (kind pretool, verdict payload-error) and a stderr line. Add a test. Found by a block-mode probe on 2026-12-10.
   planned: 2026-12-11
   by: plugin CEO
+  status: done
 
-- [ ] **#T26 — maple-land cannot update a task whose ledger lives in an intent repo.** After a land, maple-land prints 'could not update task T###: not found in tasks ledger': it looks only in the repo's own docs/tasks.md. A project whose ledger is in a separate intent repo (docs.intentRepo + docs.intentFolder in maple.config.json) never gets its task updated on land. Fix: resolve the ledger the same way task.mjs does, then update there. Test with an intentRepo fixture.
+- [x] **#T26 — maple-land cannot update a task whose ledger lives in an intent repo.** After a land, maple-land prints 'could not update task T###: not found in tasks ledger': it looks only in the repo's own docs/tasks.md. A project whose ledger is in a separate intent repo (docs.intentRepo + docs.intentFolder in maple.config.json) never gets its task updated on land. Fix: resolve the ledger the same way task.mjs does, then update there. Test with an intentRepo fixture.
   planned: 2026-12-11
   by: plugin CEO
+  status: done
 
 - [ ] **#T25 — drive CLI: mobile viewport option for proof.** Smart Memorial captured #T3 proof at desktop 1280px only: the drive CLI has no viewport option. Add a --viewport flag (mobile/tablet/desktop presets and WxH) and record it in proof.json, so mobile-first apps can prove the mobile layout. Also check why that proof landed under the worktree .maple/ and not the main checkout (v0.35.0 moved it; the session may run an older plugin). by: plugin CEO.
 
