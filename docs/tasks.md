@@ -32,12 +32,7 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 - [ ] **#T34 — Owner approvals over Telegram (prod migration and exception approvals).** Relayed by a PM: an Approve/Reject button in Telegram. A tap writes the same single-use record the CLI writes; agents request, never approve.
   planned: 2026-12-12
   by: plugin CEO
-  why: A new way to approve production changes; relayed, so it needs the owner's own yes.
-  waits: owner — Build Telegram approvals, with a second approver?
-  ask:
-    - Yes, two approvers — both uses (recommended)
-    - Only me — no second approver
-    - Not now — terminal only
+  why: The owner confirmed directly on 2026-12-10 (D105): build it now, migrations first, harden after.
 
 - [ ] **#T33 — Pre-deploy blockers --live: cheap security-header check before ZAP.** The blockers-first phase (v0.39.0) does not catch a missing security header on the live site (e.g. HSTS): that finding comes from ZAP's passive rules inside the one long ZAP run. Add a seconds-long header check to the live blockers (same rule ids and exception handling as the ZAP finding, so an allowlisted exception still applies) so the run stops before ZAP starts. Tests with a fake server.
   planned: 2026-12-12

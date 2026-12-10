@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D105 | 2026-12-10 | Owner approvals by a Telegram button (owner, 2026-12-10)
+The owner told the plugin CEO directly: production-migration approvals get an Approve button in Telegram, as fast as possible; hardening follows. A dedicated approval bot posts each request to a fixed list of approver ids the owner pairs in a terminal; a tap writes the same scoped, expiring approval record the terminal command writes, naming who approved. Agents may request, never approve, start the bot, or read its token. A second approver is allowed when the owner pairs one. Affects: #T34, #T35, D074.
+
 ## D104 | 2026-12-09 | MapleWork UI changes are the PM's call
 Owner call 2026-12-10: MapleWork board UI/UX changes need no owner approval; the MapleWork PM decides and ships, the owner tweaks afterwards (the board is an artifact, cheap to change). Scope: MapleWork's own UI only. Still owner gates: other apps' UI and features, costs, secrets, production, destructive data ops, and non-UI policy (for example reversing a guard decision). Affects: D103, MapleWork #T980 and UI-only owner-queue items.
 
