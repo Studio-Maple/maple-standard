@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T32 — Pre-deploy runner: cheap blockers first, fail fast.** Two production deploys of a consuming project were lost at the end of a long run to findings a 2-minute scan shows (live header scan; gitleaks full-history). Reorder plugin/scripts/predeploy/run.mjs so the cheap blocking scanners (secret history over all refs, live scan when --live) run first and a finding stops the run before the long scanners start. Add a preflight-only mode a project can run before its heavy tier. Tests for order and early stop.
+  planned: 2026-12-11
+  by: plugin CEO
+
 - [ ] **#T21 — Tickets in block mode across apps (D099).** All work runs through the board: switch session tickets from warn to block in every app's maple.config.json once the desks route every app (v0.32.0) and the desk-down path fails open with a clear message. Roll out one app at a time, starting with MapleWork.
   planned: 2026-12-14
   by: plugin CEO
