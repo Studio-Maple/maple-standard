@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T48 — Guard: agents cannot read session inbox keys or write session pipes.** A desk will deliver owner messages into running sessions through each session's local inbox. Deny agents any read of the per-session key files and the session map under the Claude config dir, and any direct write to a session message pipe, in every shell and file tool; the desk process is the only writer. Fixtures for read, copy, glob and script forms.
+  planned: 2026-12-12
+  by: plugin CEO
+
 - [ ] **#T47 — Tickets: 5-minute one-line progress log, enforced by a block.** Heartbeat default 5 minutes (D108). In block mode a bound session whose last log is older than that is denied its next write or commit until it logs; the log is one line with a length cap, 'nothing new' allowed; waiting sessions are exempt. Block becomes the default mode wherever a desk serves the project. A fast-tier check fails when a project turns tickets off or to warn. Tests for each.
   planned: 2026-12-12
   by: plugin CEO
