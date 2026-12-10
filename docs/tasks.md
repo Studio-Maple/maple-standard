@@ -15,6 +15,34 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T46 — Strict tickets: block mode never fails silently.** In block mode: loud warning when no desk serves the project, the app is unknown, or the token is missing; unbound shell writes are checked like file edits; the desk registry carries the credential ref.
+  planned: 2026-12-12
+  by: plugin CEO
+
+- [ ] **#T45 — Gate policy 6: migration approval lasts until applied, 24h max.** Replace the fixed 4h window: valid until that migration is applied, capped at 24h, for terminal and Telegram approvals. Negative test: an applied or older-than-24h approval is refused.
+  planned: 2026-12-12
+  by: plugin CEO
+
+- [ ] **#T44 — Gate policy 5: security reviewer approves confirmed false positives.** A logged false-positive approval with reason and reviewer; the owner approves only real risk acceptance. Needs a mechanism an agent cannot use on its own findings. Design goes to the owner before build.
+  planned: 2026-12-12
+  by: plugin CEO
+
+- [ ] **#T43 — Gate policy 4: stamp follows a code and input hash.** Data-only changes (allowlist, image-debt files) do not void a green heavy run; only the affected checks re-run. Negative test: a code change voids the stamp.
+  planned: 2026-12-12
+  by: plugin CEO
+
+- [ ] **#T42 — Gate policy 3: live-scan findings on unchanged surfaces warn.** ZAP findings on hosts or routes the release did not change are warnings. Needs a definition of changed surface that fails closed when unknown. Negative test: a finding on a changed route blocks.
+  planned: 2026-12-12
+  by: plugin CEO
+
+- [ ] **#T41 — Gate policy 2: unchanged third-party image findings become dated debt.** New findings in images the release did not change are recorded as dated image debt with a report. Still block: a critical with a fix available, or an image the release changed. Negative tests for both.
+  planned: 2026-12-12
+  by: plugin CEO
+
+- [ ] **#T40 — Gate policy 1: secret scan covers the release's commits.** Scan HEAD ancestry since the last production stamp, not all refs. Negative test: a secret in a release commit still blocks.
+  planned: 2026-12-12
+  by: plugin CEO
+
 - [ ] **#T39 — Commands and skills: every plugin script call resolves the newest installed copy.** 15 command and skill files still call plugin scripts through the session-start plugin root, so a long-lived session keeps running old code after a fix lands (seen: an old /ticket client made a duplicate task). Route every node script call through hooks/run-latest.mjs, give the bash worktree scripts (wt-start, wt-land, wt-preview, wt-reap) the same newest-copy resolution, and add a lint that fails on a direct plugin-root script call in commands or skills.
   planned: 2026-12-12
   by: plugin CEO

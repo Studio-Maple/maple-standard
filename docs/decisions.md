@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D106 | 2026-12-10 | Gate blocks only on what the release changes
+Owner approved (2026-12-10) a six-part gate policy: secret scan covers the release's commits; new findings in unchanged third-party images become dated debt unless a critical has a fix; live-scan findings on unchanged surfaces warn; the stamp follows a code hash; a security reviewer may approve confirmed false positives while the owner approves real risk; a migration approval lasts until applied, 24h max. Each rule ships with a test proving a finding on a changed surface still blocks.
+
 ## D105 | 2026-12-10 | Owner approvals by a Telegram button (owner, 2026-12-10)
 The owner told the plugin CEO directly: production-migration approvals get an Approve button in Telegram, as fast as possible; hardening follows. A dedicated approval bot posts each request to a fixed list of approver ids the owner pairs in a terminal; a tap writes the same scoped, expiring approval record the terminal command writes, naming who approved. Agents may request, never approve, start the bot, or read its token. A second approver is allowed when the owner pairs one. Affects: #T34, #T35, D074.
 
