@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T49 — Ledger: a commit cannot drop open tasks in bulk.** One commit removed 317 tasks (137 open) from a consuming project's tasks.md and nothing caught it for 19 hours. check-ledger --staged, the ledger guard and the intent-repo pre-commit hook refuse a change where open tasks present before are gone afterwards without being closed or cancelled (more than 3 in one change), naming the ids. Tests: bulk loss refused, a normal close and sweep pass.
+  planned: 2026-12-11
+  by: plugin CEO
+
 - [ ] **#T48 — Guard: agents cannot read session inbox keys or write session pipes.** A desk will deliver owner messages into running sessions through each session's local inbox. Deny agents any read of the per-session key files and the session map under the Claude config dir, and any direct write to a session message pipe, in every shell and file tool; the desk process is the only writer. Fixtures for read, copy, glob and script forms.
   planned: 2026-12-12
   by: plugin CEO
