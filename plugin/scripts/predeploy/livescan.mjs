@@ -40,7 +40,7 @@ import { beginRun, finishRun, fmtGB, preflight } from "./runs.mjs";
 import { checkTargets } from "./targetcheck.mjs";
 import { dockerPull, dockerImagePresent, dockerUsable, nativePath } from "./tools.mjs";
 import { liveExposure, probePlan } from "./exposure-live.mjs";
-import { liveHeaders } from "./headers-live.mjs";
+import { hostHasException, liveHeaders } from "./headers-live.mjs";
 import { scrubSecrets, scrubUri } from "./scrub.mjs";
 import { waitForReady } from "./readiness.mjs";
 
@@ -224,7 +224,7 @@ export async function livePreflight({ root, pd, probe, fetchImpl }) {
   }
   const exposure = await liveExposure(pd, ls, { sha: headSha(root), ledger: pd.exposure?.optOut?.live ? ledgerDecisionIds(root) : null, ...(fetchImpl ? { fetchImpl } : {}) });
   lines.push(...exposure.notes.map((n) => "  " + n));
-  const headers = await liveHeaders(ls, fetchImpl ? { fetchImpl } : {});
+  const headers = await liveHeaders(ls, { hasException: (h) => hostHasException(root, pd, h), ...(fetchImpl ? { fetchImpl } : {}) });
   lines.push(...headers.notes.map((n) => "  " + n));
   const j = judgeLive([...exposure.findings, ...headers.findings], { root, pd, ls, ranChecks: [] });
   for (const f of j.all.slice(0, 300)) lines.push(`  [${f.check}] ${f.id} ${f.location || ""} - ${String(f.message).split("\n")[0].slice(0, 160)}`);
@@ -301,7 +301,7 @@ export async function scan({ args, root, pd, ls, runDir, runName }) {
   const exposure = await liveExposure(pd, ls, { sha, ledger: pd.exposure?.optOut?.live ? ledgerDecisionIds(root) : null, ...(args.fetchImpl ? { fetchImpl: args.fetchImpl } : {}) });
   for (const n of exposure.notes) console.log(n);
   // Header check (#T33): the certain passive header findings ZAP would raise (headers-live.mjs), under ZAP's own finding identity.
-  const headers = await liveHeaders(ls, args.fetchImpl ? { fetchImpl: args.fetchImpl } : {});
+  const headers = await liveHeaders(ls, { hasException: (h) => hostHasException(root, pd, h), ...(args.fetchImpl ? { fetchImpl: args.fetchImpl } : {}) });
   for (const n of headers.notes) console.log(n);
   const timeoutMs = (ls.targets.length * (ls.maxDurationMin || 60) + 90) * 60000;
   // Blockers first (#T32): the exposure probes and the exception-file verdicts take seconds; a blocking one stops the run BEFORE the
