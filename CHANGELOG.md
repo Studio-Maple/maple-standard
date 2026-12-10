@@ -5,6 +5,10 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.36.5] - 2026-12-10
+
+Plugin v0.36.5: drive proof always lands in the main checkout, and drive can capture at a chosen viewport.
+
 - **`drive --viewport` (#T25).** Presets `mobile` (375x812), `tablet` (768x1024), `desktop` (1280x720, the unchanged default size) or `WxH` (integers 200-4096); recorded as `viewport: {name, width, height}` in `proof.json` (`null` without the flag). Invalid values exit 2. Size only, no touch emulation. Docs: `docs/drive.md`, skill `drive`.
 - **drive proof placement (#T30).** Proof always goes under the main checkout's top level (also from a worktree, a sub-folder, a submodule or a separate git dir; the old fallback wrote into the given folder). `.gitignore` is touched only at that top level and only when `git check-ignore` says `.maple/proof/` is not ignored; nothing is written in a sub-folder; outside git the given folder is used with no `.gitignore`. The common git dir is resolved without `--path-format`, so old git versions no longer fall back to the worktree. Tests: fixture repos (worktree, sub-folder, separate git dir) in `drive.test.mjs`.
 
