@@ -5,6 +5,10 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.40.1] - 2026-12-10
+
+Plugin v0.40.1: shell writes to the gate's exception files ask first, and the emergency override is closed to agents.
+
 - **Deploy guard: shell writes to the gate's exception files ask; the emergency override cannot be run by an agent (#T35).** A shell command that writes the allowlist, decisions file, image-debt ledger or `maple.config.json` (redirect, `tee`, `sed -i`, `cp`/`mv`/`rm`, PowerShell `Set-Content`/`Out-File`/`Remove-Item`, `node -e`/`python -c`, `git rm`/`checkout <ref> --`/`restore --source`, wrapped in `bash -c` / `pwsh -Command` / package scripts) now asks the owner, like the Write/Edit tools; reads, `git add|commit|diff|log` and the gate's own scripts do not. Any non-reading command that names `emergency.mjs` is denied. New `hooks/guards/gate-exceptions.mjs`; the migration guard's reader classifier is now shared and treats an input redirect as a read. Fixtures in `gate-exceptions.json`. The same denial covers feeding either owner-only script's content to an interpreter (`cat emergency.mjs | node`, `node - < approve-prod-migration.mjs`): `shell.mjs` now tags segments with a pipeline id and exports `interpreterFed`, used by both guards.
 
 ## [0.40.0] - 2026-12-10
