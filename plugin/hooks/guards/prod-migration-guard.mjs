@@ -17,14 +17,19 @@
 //     approved, --include-all / --include-seed refused; migration repair: every named version approved;
 //     db reset on a prod target: always refused).
 //  4. The approval file and the issuing script are untouchable by tool calls.
+//  5. Approval by a Telegram button (docs/telegram-approvals.md): an agent may run scripts/approvals/request.mjs, nothing
+//     else. Denied: running approvals/bot.mjs or approvals/pair.mjs, any write under <git-common-dir>/maple/approvals/,
+//     and any command that sets MAPLE_APPROVAL_BOT_TOKEN or names an approval-bot-token credential target.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspectableArgs, interpreterFed, isDataOnly, gitInfo, parseShell } from "./shell.mjs";
 import { approveCommand, gitCommonDir, localMigrationVersions, readApproval } from "../../scripts/predeploy/migration-approval.mjs";
+import { approversPath } from "../../scripts/approvals/lib.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const APPROVE_SCRIPT = join(HERE, "..", "..", "scripts", "predeploy", "approve-prod-migration.mjs");
+export const REQUEST_SCRIPT = join(HERE, "..", "..", "scripts", "approvals", "request.mjs");
 
 export const RUNNERS = new Set(["npx", "pnpm", "pnpx", "bunx", "bun", "yarn", "npm", "corepack", "node", "deno", "volta", "mise"]);
 const PKG_RUNNERS = new Set(["npm", "pnpm", "yarn", "bun"]);
@@ -45,6 +50,11 @@ const READERS = new Set([
 export const GIT_NONWRITE =new Set(["add", "diff", "log", "show", "status", "blame", "ls-files", "restore", "checkout", "stash", "commit", "grep", "check-ignore", "rev-parse"]);
 const APPROVAL_RE = /prod-migration-(approval|\*|\?|\[)|maple[\\/]prod-/i;
 const SCRIPT_RE = /approve-prod-migration/i;
+// Telegram approvals: the state tree (also through a glob), the two owner-run scripts, and the bot token's names.
+const APPROVALS_TREE_RE = /maple[\\/]+(?:approvals(?![\w.-])|appr[^\\/\s]*[*?[]|[*?[])/i;
+const OWNER_SCRIPT_RE = /approvals[\\/]+(?:\.[\\/]+)*(?:bot|pair)\.mjs/i;
+const BOT_TOKEN_RE = /MAPLE_APPROVAL_BOT_TOKEN|approval-bot-token/i;
+const CD_VERBS = new Set(["cd", "set-location", "sl", "chdir", "pushd"]);
 const SCRIPT_WRAPPER_RE = /^(db-push|apply-migrations)(\.(sh|bash|ps1))?$/i;
 
 export const baseOf = (t) => String(t).replace(/\\/g, "/").split("/").pop().replace(/\.(exe|cmd|bat|ps1)$/i, "").toLowerCase();
@@ -70,6 +80,7 @@ function protectedTouch(ctx) {
   if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool)) {
     const file = String(input.file_path || input.path || input.notebook_path || "");
     if (file && APPROVAL_RE.test(file.replace(/\\/g, "/"))) return deniedTamper();
+    if (file && APPROVALS_TREE_RE.test(file)) return deniedApprovalsTree();
     return undefined;
   }
   // the script's CONTENT fed to an interpreter runs it as surely as naming it (`cat approve-prod-migration.mjs | node`, `node < approve-prod-migration.mjs`)
@@ -81,6 +92,12 @@ function protectedTouch(ctx) {
     if (texts.some((t) => SCRIPT_RE.test(t)) && !dataOnly && !readOnly(seg)) return deniedScript();
     if (texts.some((t) => APPROVAL_RE.test(t)) && !readOnly(seg)) return deniedTamper();
     if (/^(sed|perl)$/.test(seg.verb) && texts.some((t) => APPROVAL_RE.test(t))) return deniedTamper();
+    // Telegram approvals. A word is also read relative to an earlier `cd` (`cd scripts/approvals && node bot.mjs`).
+    if (readOnly(seg)) continue;
+    const hit = (re) => texts.some((t) => re.test(t) || (seg.cd && re.test(`${seg.cd}/${t}`)));
+    if (!dataOnly && hit(OWNER_SCRIPT_RE)) return deniedOwnerScript();
+    if (!CD_VERBS.has(seg.verb) && hit(APPROVALS_TREE_RE)) return deniedApprovalsTree();
+    if (Object.keys(seg.env).some((k) => BOT_TOKEN_RE.test(k)) || (!dataOnly && texts.some((t) => BOT_TOKEN_RE.test(t)))) return deniedBotToken();
   }
   return undefined;
 }
@@ -91,6 +108,15 @@ const deniedTamper = () =>
 const deniedScript = () =>
   "BLOCKED (prod-migration-guard): approve-prod-migration.mjs issues the owner's approval for production migrations; it is run only by the owner in his own terminal, " +
   "never by an agent. Ask the owner to run the approval command.";
+const deniedOwnerScript = () =>
+  "BLOCKED (prod-migration-guard): approvals/bot.mjs and approvals/pair.mjs are the owner's Telegram approver; they are run only by the owner in his own terminal, " +
+  "never by an agent. An agent may ask for an approval with approvals/request.mjs.";
+const deniedApprovalsTree = () =>
+  "BLOCKED (prod-migration-guard): .git/maple/approvals/ (approvers, requests, log, heartbeat) is written only by the owner's approver process and by approvals/request.mjs; " +
+  "tool calls cannot create, edit, move or delete anything in it. To ask for an approval run approvals/request.mjs; reading is fine.";
+const deniedBotToken = () =>
+  "BLOCKED (prod-migration-guard): the approval bot's token (MAPLE_APPROVAL_BOT_TOKEN, an approval-bot-token credential) is handed only to the owner-started approver process; " +
+  "an agent command cannot set it or pass it to a child.";
 
 // ---------------------------------------------------------------------------------------------- parsing
 
@@ -306,8 +332,10 @@ export function classify(call, ctx) {
   return out;
 }
 
-function approvalHint(ref, versions) {
-  return `Owner: run this in your own terminal, then retry:\n  ${approveCommand(APPROVE_SCRIPT, ref, versions)} [--ttl-minutes 30]`;
+function hintFor(ref, versions, commonDir) {
+  const cli = `Owner: run this in your own terminal, then retry:\n  ${approveCommand(APPROVE_SCRIPT, ref, versions)} [--ttl-minutes 30]`;
+  if (!ref || !commonDir || !existsSync(approversPath(commonDir))) return cli;
+  return `${cli}\nOr ask for a tap in Telegram (an agent may run this; the owner or a second approver taps Approve):\n  node "${REQUEST_SCRIPT}" request --project-ref ${ref} --versions ${versions.length ? versions.join(",") : "<version,version,...>"}`;
 }
 const blocked = (what, hint) => ({ deny: `BLOCKED (prod-migration-guard): ${what}\n${hint}` });
 
@@ -317,6 +345,8 @@ function decide(c, ctx) {
   const f = parsed.flags;
   const refs = c.prodTargets.map((t) => t.ref);
   const where = c.prodTargets.map((t) => `${t.ref ?? "unknown project"} via ${t.via}`).join("; ");
+  const common = gitCommonDir(c.base);
+  const approvalHint = (ref, vs) => hintFor(ref, vs, common);
   const verb = { push: "supabase db push", up: "supabase migration up", repair: "supabase migration repair", reset: "supabase db reset" }[kind];
 
   if (kind === "reset") {
@@ -342,7 +372,7 @@ function decide(c, ctx) {
     return blocked(`${verb} against production (${where}) names no migration version, so nothing can be matched to an approval.`, approvalHint(refs[0], []));
   }
   for (const target of c.prodTargets) {
-    const a = readApproval(gitCommonDir(c.base));
+    const a = readApproval(common);
     if (!a.ok) {
       return blocked(`${verb} against production project ${target.ref} refused: ${a.reason}.`, approvalHint(target.ref, versions));
     }
