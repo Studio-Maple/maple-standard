@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T51 — Gate: watchdog on a silent step.** A consuming project's land hung 44 minutes in one shell test while holding the machine lock. A gate step with no output for a configurable time (default 10 minutes) is killed with its process tree, the run fails naming the step and its last lines, and the lock is released. Tests with a step that sleeps silently and one that keeps printing.
+  planned: 2026-12-14
+  by: plugin CEO
+
 - [ ] **#T50 — Gate: plugin-only config keys do not widen the affected set.** One added line under maplework in maple.config.json made a consuming project's ci:gate treat everything as affected (26+ minutes under the machine lock). The affected-set logic compares config by key: a change confined to keys no check reads (maplework.*, tickets) widens nothing; any other key keeps today's full run. Unknown keys fail closed. Tests for both.
   planned: 2026-12-14
   by: plugin CEO
