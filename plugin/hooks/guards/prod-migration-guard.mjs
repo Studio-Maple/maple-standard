@@ -18,12 +18,14 @@
 //     db reset on a prod target: always refused).
 //  4. The approval file and the issuing script are untouchable by tool calls.
 //  5. Approval by a Telegram button (docs/telegram-approvals.md): an agent may run scripts/approvals/request.mjs, nothing
-//     else. Denied: running approvals/bot.mjs or approvals/pair.mjs, any write under <git-common-dir>/maple/approvals/,
-//     and any command that sets MAPLE_APPROVAL_BOT_TOKEN or names an approval-bot-token credential target.
+//     else. Denied: running approvals/bot.mjs or approvals/pair.mjs, any write under <git-common-dir>/maple/approvals/
+//     (a path through `.git/`, or one that resolves into the common dir; a `maple/approvals/` folder elsewhere is not it),
+//     and any command that sets MAPLE_APPROVAL_BOT_TOKEN or names an approval-bot-token credential target
+//     (`maple-secret exists <target>` answers true/false only and is allowed).
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inspectableArgs, interpreterFed, isDataOnly, gitInfo, parseShell } from "./shell.mjs";
+import { inspectableArgs, interpreterFed, isAbsPath, isDataOnly, gitInfo, normPath, parseShell } from "./shell.mjs";
 import { approveCommand, gitCommonDir, localMigrationVersions, readApproval } from "../../scripts/predeploy/migration-approval.mjs";
 import { approversPath } from "../../scripts/approvals/lib.mjs";
 
@@ -51,7 +53,12 @@ export const GIT_NONWRITE =new Set(["add", "diff", "log", "show", "status", "bla
 const APPROVAL_RE = /prod-migration-(approval|\*|\?|\[)|maple[\\/]prod-/i;
 const SCRIPT_RE = /approve-prod-migration/i;
 // Telegram approvals: the state tree (also through a glob), the two owner-run scripts, and the bot token's names.
-const APPROVALS_TREE_RE = /maple[\\/]+(?:approvals(?![\w.-])|appr[^\\/\s]*[*?[]|[*?[])/i;
+// The tree is anchored on the git dir: `.git/maple/approvals` (also through a glob), or a path inside the resolved common dir.
+const GIT_TREE_RE = /\.git[\\/]+maple[\\/]+(?:approvals(?![\w.-])|appr[^\\/\s]*[*?[]|[*?[])/i;
+const TREE_NAME_RE = /maple\/approvals(?![\w.-])/i;
+const REQUEST_SCRIPT_RE = /approvals[\\/]+(?:\.[\\/]+)*request\.mjs$/i;
+const SECRET_SCRIPT_RE = /(?:^|[\\/])maple-secret\.mjs$/i;
+const REQUEST_TEXT_FLAGS = new Set(["--note", "--requested-by"]);
 const OWNER_SCRIPT_RE = /approvals[\\/]+(?:\.[\\/]+)*(?:bot|pair)\.mjs/i;
 const BOT_TOKEN_RE = /MAPLE_APPROVAL_BOT_TOKEN|approval-bot-token/i;
 const CD_VERBS = new Set(["cd", "set-location", "sl", "chdir", "pushd"]);
@@ -64,6 +71,13 @@ export const baseOf = (t) => String(t).replace(/\\/g, "/").split("/").pop().repl
 /** A verb that only reads its arguments (an output redirect is judged separately). `gitSubs` = the git subcommands that count as reading; callers whose files live in the working tree pass a narrower set. */
 export function isReader(seg, gitSubs = GIT_NONWRITE) {
   if (READERS.has(seg.verb)) return true;
+  const a = seg.args.map((w) => w.text);
+  // readers that have a writing form: read-only unless that form is used
+  if (seg.verb === "find") return !a.some((t) => /^-(delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/.test(t));
+  if (seg.verb === "jq") return true;
+  if (seg.verb === "sort") return !a.some((t) => /^(-[a-zA-Z]*o|--output)/.test(t));
+  if (seg.verb === "awk" || seg.verb === "gawk") return !a.some((t) => /^-[fi]$|^--(file|include)|inplace|[>|]|system\s*\(/.test(t));
+  if (seg.verb === "node") return a.length >= 2 && (a[0] === "--check" || a[0] === "-c") && a.slice(1).every((t) => !t.startsWith("-")); // syntax check only
   const g = gitInfo(seg);
   return Boolean(g && gitSubs.has(g.sub));
 }
@@ -74,20 +88,53 @@ export function readOnly(seg) {
   return isReader(seg);
 }
 
+const sameDirOrUnder = (path, dir) => path === dir || path.startsWith(`${dir}/`);
+
+/** True when `text` (a path word, read against the segment's cwd) names something in <git-common-dir>/maple/approvals. */
+function inApprovalsTree(text, cd, ctx) {
+  const joined = cd ? `${cd}/${text}` : text;
+  if (GIT_TREE_RE.test(text) || GIT_TREE_RE.test(joined)) return true;
+  const base = cd ? (isAbsPath(cd) ? cd : `${ctx.cwd}/${cd}`) : ctx.cwd;
+  const abs = normPath(isAbsPath(text) ? text : `${base}/${text}`);
+  if (GIT_TREE_RE.test(abs)) return true; // the tool's own cwd is inside the git dir
+  if (!TREE_NAME_RE.test(abs)) return false;
+  // a `maple/approvals` path that does not go through `.git`: it is the tree only if it resolves into the common dir
+  const common = (ctx.approvalsCommon ??= { dir: gitCommonDir(ctx.cwd) }).dir;
+  return Boolean(common) && sameDirOrUnder(abs.toLowerCase(), `${normPath(common).toLowerCase()}/maple/approvals`);
+}
+
+/** `node <...approvals/request.mjs> ...`: its --note / --requested-by values are free text, not paths or commands. */
+function withoutRequestText(seg, words) {
+  if (seg.verb !== "node") return words;
+  const script = seg.args.find((w) => !w.text.startsWith("-"));
+  if (!script || !(REQUEST_SCRIPT_RE.test(script.text) || (seg.cd && REQUEST_SCRIPT_RE.test(`${seg.cd}/${script.text}`)))) return words;
+  const out = [];
+  for (let n = 0; n < words.length; n++) {
+    if (REQUEST_TEXT_FLAGS.has(words[n].text)) { n++; continue; }
+    if (/^--(note|requested-by)=/.test(words[n].text)) continue;
+    out.push(words[n]);
+  }
+  return out;
+}
+
+/** `node <...maple-secret.mjs> exists <Target>`: prints true or false, never the value. */
+const isSecretExists = (seg) =>
+  seg.verb === "node" && seg.words.length === 4 && SECRET_SCRIPT_RE.test(seg.args[0].text) && seg.args[1].text === "exists" && !seg.words.some((w) => w.redir || w.sub);
+
 /** Tool call touching the approval file or running the issuing script. @returns deny message or undefined */
 function protectedTouch(ctx) {
   const { tool, input } = ctx;
   if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool)) {
     const file = String(input.file_path || input.path || input.notebook_path || "");
     if (file && APPROVAL_RE.test(file.replace(/\\/g, "/"))) return deniedTamper();
-    if (file && APPROVALS_TREE_RE.test(file)) return deniedApprovalsTree();
+    if (file && inApprovalsTree(file, null, ctx)) return deniedApprovalsTree();
     return undefined;
   }
   // the script's CONTENT fed to an interpreter runs it as surely as naming it (`cat approve-prod-migration.mjs | node`, `node < approve-prod-migration.mjs`)
   if (interpreterFed(ctx.segments(), (t) => SCRIPT_RE.test(t))) return deniedScript();
   for (const seg of ctx.segments()) {
     const dataOnly = isDataOnly(seg);
-    const words = dataOnly ? seg.words.filter((w) => w.redir) : inspectableArgs(seg, { includeRedir: true });
+    const words = dataOnly ? seg.words.filter((w) => w.redir) : withoutRequestText(seg, inspectableArgs(seg, { includeRedir: true }));
     const texts = [seg.verb, ...words.map((w) => w.text)];
     if (texts.some((t) => SCRIPT_RE.test(t)) && !dataOnly && !readOnly(seg)) return deniedScript();
     if (texts.some((t) => APPROVAL_RE.test(t)) && !readOnly(seg)) return deniedTamper();
@@ -96,8 +143,8 @@ function protectedTouch(ctx) {
     if (readOnly(seg)) continue;
     const hit = (re) => texts.some((t) => re.test(t) || (seg.cd && re.test(`${seg.cd}/${t}`)));
     if (!dataOnly && hit(OWNER_SCRIPT_RE)) return deniedOwnerScript();
-    if (!CD_VERBS.has(seg.verb) && hit(APPROVALS_TREE_RE)) return deniedApprovalsTree();
-    if (Object.keys(seg.env).some((k) => BOT_TOKEN_RE.test(k)) || (!dataOnly && texts.some((t) => BOT_TOKEN_RE.test(t)))) return deniedBotToken();
+    if (!CD_VERBS.has(seg.verb) && texts.some((t) => inApprovalsTree(t, seg.cd, ctx))) return deniedApprovalsTree();
+    if (Object.keys(seg.env).some((k) => BOT_TOKEN_RE.test(k)) || (!dataOnly && !isSecretExists(seg) && texts.some((t) => BOT_TOKEN_RE.test(t)))) return deniedBotToken();
   }
   return undefined;
 }

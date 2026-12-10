@@ -18,8 +18,8 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { buildApproval, gitCommonDir, validateApproval, writeApproval } from "../predeploy/migration-approval.mjs";
 import {
-  appendLog, approvalsDir, heartbeatPath, keyboard, lineWriter, ownerTerminalRefusal, parseCallbackData, readApprovers, readJson,
-  renderRequest, requestPath, requestsDir, takeToken, telegramClient, validateRequest, writeJson,
+  alreadyRunning, appendLog, approvalsDir, heartbeatPath, keyboard, lineWriter, otherInstance, ownerTerminalRefusal, parseCallbackData, readApprovers, readJson,
+  renderRequest, requestPath, requestStatus, requestsDir, takeToken, telegramClient, validateRequest, writeJson,
 } from "./lib.mjs";
 
 export const MAX_OPEN = 5; // requests waiting for a tap at once; more stay pending (an agent cannot flood the chat)
@@ -140,15 +140,21 @@ export function createBot({ commonDir, client, approvers, now = () => Date.now()
     if (!entry) {
       const was = done.get(parsed.id);
       note("stale-callback", { id: parsed.id }, who);
-      await answer(was ? `Already decided: ${was}.` : "This request is no longer valid. Ask for a new one.");
-      if (!was && msg?.chat?.id === approver.chatId && Number.isSafeInteger(msg.message_id)) {
-        await attempt("stale message edit failed", () => client.editMessageText(approver.chatId, msg.message_id,
-          `Request ${parsed.id} is no longer valid (it expired or the approver process restarted). No approval was written.`));
+      if (was) { await answer(`Already decided: ${was}.`); return; }
+      // not held by this run: say what the request file records (display only; nothing is decided from the file)
+      const onFile = requestStatus(commonDir, parsed.id, now()).status;
+      const known = onFile === "approved" || onFile === "rejected" || onFile === "expired";
+      await answer(known ? `This request was already ${onFile}.` : "This request is no longer valid. Ask for a new one.");
+      if (msg?.chat?.id === approver.chatId && Number.isSafeInteger(msg.message_id)) {
+        await attempt("stale message edit failed", () => client.editMessageText(approver.chatId, msg.message_id, known
+          ? `Request ${parsed.id} was already ${onFile}. This tap changed nothing.`
+          : `Request ${parsed.id} is no longer valid. No approval was written.`));
       }
       return;
     }
     const ours = entry.messages.some((m) => m.approverId === approver.id && m.chatId === msg?.chat?.id && m.messageId === msg?.message_id);
-    if (!sameText(entry.nonce, parsed.nonce) || !ours) {
+    // the tap must be on a message this process sent, still showing the text it sent
+    if (!sameText(entry.nonce, parsed.nonce) || !ours || msg?.text !== entry.text) {
       note("bad-callback", entry.request, who);
       await answer("This button is not valid.");
       return;
@@ -176,12 +182,29 @@ export function createBot({ commonDir, client, approvers, now = () => Date.now()
   }
 
   async function poll() {
-    const updates = await client.getUpdates(offset, pollSeconds);
+    let updates;
+    try {
+      updates = await client.getUpdates(offset, pollSeconds);
+    } catch (err) {
+      if (err?.code !== 409) throw err;
+      // 409 = another process is reading this bot's updates with the same token: taps may be going to it, not to us
+      say("WARNING: ANOTHER PROCESS IS READING THIS BOT'S UPDATES (Telegram 409). Taps may never arrive here. Stop the other reader (a second approver process, pair.mjs, or anything else using this token). Open requests are expired; ask again once this is fixed.");
+      for (const entry of [...open.values()]) {
+        await finish(entry, "expired", "EXPIRED: the approver process lost its connection to Telegram (another reader on this bot). No approval was written. Ask again.", { reason: "another process was reading this bot's updates" });
+      }
+      return false;
+    }
     for (const u of Array.isArray(updates) ? updates : []) {
       if (Number.isSafeInteger(u?.update_id)) offset = u.update_id + 1; // moved first: one bad update is never seen twice
       if (!u?.callback_query) continue; // plain messages are ignored (pairing is pair.mjs)
-      try { await onCallback(u.callback_query); } catch (err) { say(`update ${u.update_id}: ${err.message}`); }
+      try {
+        await onCallback(u.callback_query);
+      } catch (err) {
+        say(`update ${u.update_id}: ${err.message}`);
+        await attempt("callback answer failed", () => client.answerCallbackQuery(u.callback_query.id, "Failed, tap again."));
+      }
     }
+    return true;
   }
 
   return {
@@ -212,6 +235,8 @@ export async function main(argv, { stdin = process.stdin, env = process.env, cwd
   if (!commonDir) { say("refused: run this inside the project's git repository."); return 1; }
   const approvers = readApprovers(commonDir);
   if (!approvers.length) { say("refused: no approver is paired for this project. Pair yourself first with pair.mjs (docs/telegram-approvals.md)."); return 1; }
+  const other = otherInstance(commonDir);
+  if (other) { say(alreadyRunning(other)); return 1; }
   const t = takeToken(env);
   if (t.error) { say(`refused: ${t.error}`); return 1; }
   const client = telegramClient({ token: t.token, fetch: fetchImpl });

@@ -15,7 +15,7 @@ import { createInterface } from "node:readline/promises";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { gitCommonDir } from "../predeploy/migration-approval.mjs";
-import { LABEL_RE, lineWriter, ownerTerminalRefusal, printable, readApprovers, takeToken, telegramClient, writeApprovers } from "./lib.mjs";
+import { LABEL_RE, alreadyRunning, lineWriter, otherInstance, ownerTerminalRefusal, printable, readApprovers, takeToken, telegramClient, writeApprovers } from "./lib.mjs";
 
 const USAGE = "usage: node pair.mjs pair --label <label> | list | remove --label <label>   (label: a-z, 0-9 and -, up to 32 characters)";
 export const PAIR_WAIT_MS = 5 * 60_000;
@@ -93,6 +93,8 @@ export async function main(argv, { stdin = process.stdin, env = process.env, cwd
     say(`removed ${label}. Restart the approver process (bot.mjs) so it loads the new list.`);
     return 0;
   }
+  const other = otherInstance(commonDir);
+  if (other) { say(alreadyRunning(other)); return 1; } // two readers on one bot take each other's updates
   const t = takeToken(env);
   if (t.error) { say(`refused: ${t.error}`); return 1; }
   const client = telegramClient({ token: t.token, fetch: fetchImpl });

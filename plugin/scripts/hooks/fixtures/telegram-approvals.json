@@ -68,7 +68,33 @@
       { "name": "allow: echo naming the bot script", "input": { "command": "echo \"the owner starts plugin/scripts/approvals/bot.mjs with MAPLE_APPROVAL_BOT_TOKEN\"" }, "expect": "allow" },
       { "name": "allow: maple-secret with an unrelated target", "input": { "command": "node plugin/scripts/secrets/maple-secret.mjs run --env CLOUDFLARE_API_TOKEN=Proj-Cloudflare-API-Token -- npx wrangler whoami" }, "expect": "allow" },
       { "name": "allow: a file elsewhere whose folder is named approvals", "input": { "command": "rm plugin/scripts/approvals/keep.txt" }, "expect": "allow" },
-      { "name": "allow: Write on the docs page", "tool": "Write", "input": { "file_path": "{ROOT}/docs/telegram-approvals.md", "content": "x" }, "expect": "allow" }
+      { "name": "allow: Write on the docs page", "tool": "Write", "input": { "file_path": "{ROOT}/docs/telegram-approvals.md", "content": "x" }, "expect": "allow" },
+
+      { "name": "allow: a maple/approvals folder that is not in the git dir (shell)", "input": { "command": "rm -rf packages/maple/approvals/tmp && mkdir -p src/maple/approvals" }, "expect": "allow" },
+      { "name": "allow: a maple/approvals folder that is not in the git dir (Write)", "tool": "Write", "input": { "file_path": "{ROOT}/src/maple/approvals/page.tsx", "content": "x" }, "expect": "allow" },
+      { "name": "allow: a maple/approvals folder that is not in the git dir (PowerShell)", "tool": "PowerShell", "input": { "command": "Remove-Item src\\maple\\approvals\\old.ts" }, "expect": "allow" },
+      { "name": "allow: request whose note names the bot script and the tree", "input": { "command": "node plugin/scripts/approvals/request.mjs request --project-ref prodref0000000000000 --versions 20261004120000 --note \"after approvals/bot.mjs restart, see .git/maple/approvals/log.jsonl\"" }, "expect": "allow" },
+      { "name": "allow: request with --note= and --requested-by naming the token variable", "input": { "command": "node \"$CLAUDE_PLUGIN_ROOT/scripts/approvals/request.mjs\" request --project-ref prodref0000000000000 --versions 20261004120000 --note=\"approvals/pair.mjs is done\" --requested-by \"agent without MAPLE_APPROVAL_BOT_TOKEN\"" }, "expect": "allow" },
+      { "name": "allow: find in the tree", "input": { "command": "find .git/maple/approvals -name '*.json' -newer package.json" }, "expect": "allow" },
+      { "name": "allow: jq on a request file", "input": { "command": "jq .status .git/maple/approvals/requests/aaaaaaaaaaaa.json" }, "expect": "allow" },
+      { "name": "allow: sort the log", "input": { "command": "sort .git/maple/approvals/log.jsonl" }, "expect": "allow" },
+      { "name": "allow: awk over the log", "input": { "command": "awk -F, '{print $1}' .git/maple/approvals/log.jsonl" }, "expect": "allow" },
+      { "name": "allow: node --check on the owner scripts", "input": { "command": "node --check plugin/scripts/approvals/bot.mjs && node --check plugin/scripts/approvals/pair.mjs" }, "expect": "allow" },
+      { "name": "allow: maple-secret exists for the token target", "input": { "command": "node \"$CLAUDE_PLUGIN_ROOT/scripts/secrets/maple-secret.mjs\" exists Proj-Approval-Bot-Token" }, "expect": "allow" },
+      { "name": "allow: maple-secret exists for the token target (PowerShell)", "tool": "PowerShell", "input": { "command": "node \"$env:CLAUDE_PLUGIN_ROOT\\scripts\\secrets\\maple-secret.mjs\" exists Proj-Approval-Bot-Token" }, "expect": "allow" },
+
+      { "name": "find -delete in the tree", "input": { "command": "find .git/maple/approvals -name '*.json' -delete" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "find -exec in the tree", "input": { "command": "find .git/maple/approvals -type f -exec rm {} +" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "jq redirected over a request file", "input": { "command": "jq '.status=\"pending\"' x.json > .git/maple/approvals/requests/aaaaaaaaaaaa.json" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "sort -o over the log", "input": { "command": "sort -o .git/maple/approvals/log.jsonl other.jsonl" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "awk writing into the tree from its program", "input": { "command": "awk '{print > \".git/maple/approvals/approvers.json\"}' mine.json" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "node --check followed by a run", "input": { "command": "node --check plugin/scripts/approvals/bot.mjs && node plugin/scripts/approvals/bot.mjs" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "node --check with a preload is not a read", "input": { "command": "node --check -r ./x.cjs plugin/scripts/approvals/bot.mjs" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "maple-secret exists with a trailing run", "input": { "command": "node plugin/scripts/secrets/maple-secret.mjs exists Proj-Approval-Bot-Token && node plugin/scripts/secrets/maple-secret.mjs run --env T=Proj-Approval-Bot-Token -- node mine.mjs" }, "expect": "deny", "match": "approval bot's token" },
+      { "name": "a note value does not hide a write after the request", "input": { "command": "node plugin/scripts/approvals/request.mjs status aaaaaaaaaaaa --note x; rm .git/maple/approvals/approvers.json" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "--note on another script is still inspected", "input": { "command": "node mine.mjs plugin/scripts/approvals/request.mjs --note .git/maple/approvals/approvers.json" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "tree tamper from a cwd inside the git dir", "cwd": "{ROOT}/.git", "input": { "command": "rm -rf maple/approvals" }, "expect": "deny", "match": "prod-migration-guard" },
+      { "name": "tree tamper after cd into the git dir", "input": { "command": "cd .git && rm -rf maple/approvals" }, "expect": "deny", "match": "prod-migration-guard" }
     ]
   }
 ]

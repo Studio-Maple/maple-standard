@@ -78,7 +78,7 @@ export function writeApprovers(commonDir, list) {
 const plainText = (v, max, name) => {
   if (v === undefined || v === null || v === "") return "";
   if (typeof v !== "string") throw new Error(`${name} must be text`);
-  const t = v.trim();
+  const t = v.replace(/\p{Zs}+/gu, " ").trim(); // any run of Unicode spaces (no-break, ideographic, ...) reads as one space
   if (t.length > max) throw new Error(`${name} is longer than ${max} characters`);
   if (UNSAFE_TEXT_RE.test(t)) throw new Error(`${name} must be one line of plain text (no line breaks or control characters)`);
   return t;
@@ -155,6 +155,14 @@ export function heartbeat(commonDir, now = Date.now()) {
   return { fresh: now - at >= -5000 && now - at < HEARTBEAT_FRESH_MS, at: hb.at, pid: hb.pid };
 }
 
+/** pid of ANOTHER live approver process for this project (fresh heartbeat, pid alive, not this process), else null. */
+export function otherInstance(commonDir, now = Date.now(), self = process.pid) {
+  const hb = heartbeat(commonDir, now);
+  if (!hb.fresh || !Number.isSafeInteger(hb.pid) || hb.pid <= 0 || hb.pid === self) return null;
+  try { process.kill(hb.pid, 0); return hb.pid; } catch (err) { return err?.code === "EPERM" ? hb.pid : null; }
+}
+export const alreadyRunning = (pid) => `refused: an approver process is already running for this project (pid ${pid}). Stop it first (Ctrl+C in its terminal).`;
+
 // ---------------------------------------------------------------------------------------------- message
 
 /** The message an approver sees. Plain text: it is sent WITHOUT parse_mode, so nothing in it is markup. */
@@ -164,7 +172,7 @@ export function renderRequest(r) {
     `Project ref: ${r.projectRef}`,
     `Versions (${r.versions.length}):`,
     ...r.versions.map((v) => `  ${v}`),
-    `Approve = these versions may be pushed to this project for ${r.ttlMinutes} minutes after the tap.`,
+    `Approve = these versions may be pushed AND repaired (migration repair) on this project until the approval expires, ${r.ttlMinutes} minutes after the tap.`,
     `Requested by: ${r.requestedBy} (as written by the requester)`,
     `Request id: ${r.id}`,
     `This request expires: ${r.expiresAt} (${REQUEST_TTL_MINUTES} minutes after it was made)`,

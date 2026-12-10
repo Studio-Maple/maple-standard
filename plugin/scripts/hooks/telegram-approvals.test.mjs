@@ -63,6 +63,7 @@ function fakeTelegram() {
     calls.push(call);
     if (fail.has(method)) throw Object.assign(new TypeError(`fetch failed for ${url}`), { cause: { code: "ECONNRESET" } });
     if (fail.has(`${method}:api`)) return { json: async () => ({ ok: false, error_code: 401, description: `Unauthorized for bot${TOKEN}` }) };
+    if (fail.has(`${method}:409`)) return { json: async () => ({ ok: false, error_code: 409, description: "Conflict: terminated by other getUpdates request" }) };
     let result = true;
     if (method === "getMe") result = { id: 1, username: "approval_test_bot" };
     if (method === "sendMessage") result = { message_id: messageId++ };
@@ -88,10 +89,10 @@ function harness(opts = {}) {
   let clock = Date.now();
   const client = lib.telegramClient({ token: TOKEN, fetch: tg.fetch });
   const bot = botMod.createBot({ commonDir: p.common, client, approvers: lib.readApprovers(p.common), now: () => clock, say: (s) => said.push(s), pollSeconds: 0 });
-  const tap = (approver, sentCall, { data, messageId, chatId } = {}) => tg.push({
+  const tap = (approver, sentCall, { data, messageId, chatId, text } = {}) => tg.push({
     callback_query: {
       id: `cq${tg.calls.length}`, from: { id: approver.id }, data: data ?? sentCall.body.reply_markup.inline_keyboard[0][0].callback_data,
-      message: { message_id: messageId ?? sentCall.result.message_id, chat: { id: chatId ?? approver.chatId } },
+      message: { message_id: messageId ?? sentCall.result.message_id, chat: { id: chatId ?? approver.chatId }, text: text ?? sentCall.body.text },
     },
   });
   return {
@@ -133,6 +134,13 @@ try {
     ["an 81 character requester", { projectRef: REF, versions: [V1], requestedBy: "x".repeat(81) }],
     ["a requester with a line break", { projectRef: REF, versions: [V1], requestedBy: "a\r\nb" }],
   ]) await t(`validateContent rejects ${name}`, () => assert.throws(() => lib.validateContent(input)));
+
+  await t("note and requester: any run of Unicode spaces becomes one space", () => {
+    const c = lib.validateContent({ projectRef: REF, versions: [V1], note: "  ship   the　 table  ", requestedBy: "release  agent" });
+    assert.equal(c.note, "ship the table");
+    assert.equal(c.requestedBy, "release agent");
+    assert.equal(lib.validateContent({ projectRef: REF, versions: [V1], note: `${"x".repeat(200)}${" ".repeat(40)}` }).note.length, 200);
+  });
 
   await t("request writes a pending request file and nothing else", () => {
     const p = project();
@@ -189,7 +197,7 @@ try {
       "Versions (2):",
       `  ${V1}`,
       `  ${V2}`,
-      "Approve = these versions may be pushed to this project for 45 minutes after the tap.",
+      "Approve = these versions may be pushed AND repaired (migration repair) on this project until the approval expires, 45 minutes after the tap.",
       "Requested by: release agent (as written by the requester)",
       "Request id: 0123456789ab",
       "This request expires: 2026-12-10T10:30:00.000Z (30 minutes after it was made)",
@@ -369,12 +377,81 @@ try {
     h.tap(OWNER, mine, { data: `${r.id}:a` });
     h.tap(OWNER, mine, { data: `${r.id}:x:${approveData(mine).split(":")[2]}` });
     h.tap(OWNER, mine, { data: "" });
+    h.tap(OWNER, mine, { text: mine.body.text.replace(V1, V2) }); // right button, but not on the text this process sent
+    h.tg.push({ callback_query: { id: "notext", from: { id: 111 }, data: approveData(mine), message: { message_id: mine.result.message_id, chat: { id: 111 } } } });
     assert.equal(await h.bot.tick(), true);
     assert.equal(h.hasApproval(), false);
     assert.equal(h.file(r.id).status, "posted");
-    assert.equal(h.tg.of("answerCallbackQuery").length, 7);
+    assert.equal(h.tg.of("answerCallbackQuery").length, 9);
     assert.ok(h.tg.of("answerCallbackQuery").every((c) => c.body.text === "This button is not valid."));
-    assert.equal(h.log().filter((l) => l.action === "bad-callback").length, 7);
+    assert.equal(h.log().filter((l) => l.action === "bad-callback").length, 9);
+  });
+
+  await t("a 409 from getUpdates (another reader on the token) warns loudly, expires open requests and keeps running", async () => {
+    const h = harness();
+    const r = h.request();
+    await h.bot.tick();
+    h.tg.fail.add("getUpdates:409");
+    assert.equal(await h.bot.tick(), false);
+    assert.ok(h.said.some((s) => /^WARNING: ANOTHER PROCESS IS READING THIS BOT'S UPDATES/.test(s)));
+    assert.equal(h.file(r.id).status, "expired");
+    assert.match(h.file(r.id).reason, /another process/);
+    assert.equal(h.tg.of("editMessageText").length, 2);
+    assert.match(h.tg.of("editMessageText")[0].body.text, /EXPIRED: .*another reader on this bot.*No approval was written/);
+    assert.equal(h.bot.open.size, 0);
+    assert.equal(await h.bot.tick(), false, "still running, still warning");
+    h.tg.fail.clear();
+    h.tap(OWNER, h.tg.sent(111)[0]);
+    const r2 = h.request();
+    assert.equal(await h.bot.tick(), true);
+    assert.equal(h.tg.of("answerCallbackQuery").at(-1).body.text, "Already decided: expired.");
+    assert.equal(h.hasApproval(), false);
+    assert.equal(h.file(r2.id).status, "posted", "a new request is posted once the conflict is gone");
+  });
+
+  await t("when handling a tap throws, the phone is answered 'Failed, tap again.' and a second tap works", async () => {
+    const h = harness();
+    const r = h.request();
+    await h.bot.tick();
+    mkdirSync(ma.approvalPath(h.common), { recursive: true }); // the approval file cannot be written: a folder sits in its place
+    h.tap(OWNER, h.tg.sent(111)[0]);
+    assert.equal(await h.bot.tick(), true);
+    assert.equal(h.tg.of("answerCallbackQuery").at(-1).body.text, "Failed, tap again.");
+    assert.equal(h.file(r.id).status, "posted");
+    assert.equal(h.approval().ok, false);
+    rmSync(ma.approvalPath(h.common), { recursive: true });
+    h.tap(OWNER, h.tg.sent(111)[0]);
+    await h.bot.tick();
+    assert.equal(h.tg.of("answerCallbackQuery").at(-1).body.text, "Approved.");
+    assert.equal(h.approval().ok, true);
+    h.tg.fail.add("answerCallbackQuery"); // and a failing answer never takes the loop down
+    h.tg.push({ callback_query: { id: "boom", from: { id: 111 }, data: null, message: null } });
+    assert.equal(await h.bot.tick(), true);
+  });
+
+  await t("a tap on a request from an earlier run says what the request file records", async () => {
+    const h = harness();
+    const approved = h.request();
+    const rejected = h.request();
+    await h.bot.tick();
+    const sentOf = (id) => h.tg.sent(111).find((c) => c.body.text.includes(`Request id: ${id}`));
+    h.tap(OWNER, sentOf(approved.id));
+    h.tap(OWNER, sentOf(rejected.id), { data: rejectData(sentOf(rejected.id)) });
+    await h.bot.tick();
+    rmSync(ma.approvalPath(h.common));
+    // a new run of the approver process: nothing in memory
+    const again = botMod.createBot({ commonDir: h.common, client: h.client, approvers: lib.readApprovers(h.common), now: h.now, say: () => {}, pollSeconds: 0 });
+    h.tap(OWNER, sentOf(approved.id));
+    h.tap(OWNER, sentOf(rejected.id));
+    h.tg.push({ callback_query: { id: "gone", from: { id: 111 }, data: `999999999999:a:${"0".repeat(32)}`, message: { message_id: 7, chat: { id: 111 } } } });
+    assert.equal(await again.tick(), true);
+    assert.deepEqual(h.tg.of("answerCallbackQuery").slice(-3).map((c) => c.body.text), ["This request was already approved.", "This request was already rejected.", "This request is no longer valid. Ask for a new one."]);
+    assert.deepEqual(h.tg.of("editMessageText").slice(-3).map((c) => c.body.text), [
+      `Request ${approved.id} was already approved. This tap changed nothing.`,
+      `Request ${rejected.id} was already rejected. This tap changed nothing.`,
+      "Request 999999999999 is no longer valid. No approval was written.",
+    ]);
+    assert.equal(h.hasApproval(), false, "a stale tap never writes an approval, whatever the file says");
   });
 
   await t("a replayed approve callback does not write a second approval", async () => {
@@ -539,6 +616,52 @@ try {
     assert.match(ok.said, /approvers \(fixed until restart\): owner \(Telegram id 111\), second-approver \(Telegram id 222\)/);
     assert.equal("MAPLE_APPROVAL_BOT_TOKEN" in env, false);
     assert.equal(ok.said.includes(TOKEN), false);
+  });
+
+  await t("single instance: bot and pair refuse while another approver process is alive for the project", async () => {
+    const p = project();
+    const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+    try {
+      const io = (said) => ({ stdin: { isTTY: true }, env: { MAPLE_APPROVAL_BOT_TOKEN: TOKEN }, cwd: p.root, say: (s) => said.push(s), fetch: fakeTelegram().fetch, rounds: 1 });
+      const beat = (pid, agoMs = 0) => lib.writeJson(lib.heartbeatPath(p.common), { pid, at: new Date(Date.now() - agoMs).toISOString() });
+      beat(other.pid);
+      assert.equal(lib.otherInstance(p.common), other.pid);
+      let said = [];
+      assert.equal(await botMod.main([], io(said)), 1);
+      assert.match(said.join("\n"), new RegExp(`already running for this project \\(pid ${other.pid}\\)\\. Stop it first`));
+      said = [];
+      assert.equal(await pairMod.main(["pair", "--label", "owner"], io(said)), 1);
+      assert.match(said.join("\n"), new RegExp(`already running for this project \\(pid ${other.pid}\\)`));
+      assert.deepEqual(lib.readJson(lib.heartbeatPath(p.common)).pid, other.pid, "the refused start left the other's heartbeat alone");
+
+      beat(other.pid, 91_000); // alive pid, stale heartbeat: not a running approver
+      assert.equal(lib.otherInstance(p.common), null);
+      beat(process.pid); // our own heartbeat
+      assert.equal(lib.otherInstance(p.common), null);
+      beat(other.pid);
+      await new Promise((resolve) => { other.once("exit", resolve); other.kill(); });
+      assert.equal(lib.otherInstance(p.common), null, "a fresh heartbeat of a dead pid does not block a start");
+      said = [];
+      assert.equal(await botMod.main([], io(said)), 0);
+      assert.match(said.join("\n"), /running as @approval_test_bot/);
+    } finally {
+      other.kill();
+    }
+  });
+
+  await t("hook: the approvals tree is found through a git dir that is not named .git", async () => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "tga-"))).replace(/\\/g, "/");
+    roots.push(root);
+    mkdirSync(join(root, "work"));
+    spawnSync("git", ["init", "-q", "-b", "main", "--separate-git-dir", join(root, "gd"), join(root, "work")]);
+    const cwd = `${root}/work`;
+    const bash = (command) => evaluate({ tool_name: "Bash", cwd, tool_input: { command } });
+    assert.match((await bash("rm -rf ../gd/maple/approvals")).deny, /maple\/approvals/);
+    assert.match((await bash(`echo '[]' > "${root}/gd/maple/approvals/approvers.json"`)).deny, /prod-migration-guard/);
+    assert.match((await evaluate({ tool_name: "Write", cwd, tool_input: { file_path: `${root}/gd/maple/approvals/approvers.json`, content: "[]" } })).deny, /BLOCKED/);
+    assert.equal((await bash("cat ../gd/maple/approvals/log.jsonl")).deny, undefined);
+    assert.equal((await bash("rm -rf src/maple/approvals")).deny, undefined);
+    assert.equal((await evaluate({ tool_name: "Write", cwd, tool_input: { file_path: `${cwd}/src/maple/approvals/x.ts`, content: "x" } })).deny, undefined);
   });
 
   // ------------------------------------------------------------------------------------------ pairing

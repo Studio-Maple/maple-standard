@@ -18,7 +18,7 @@ One request kind exists: `prod-migration`.
 
 1. An agent may **request**; it can never approve. `request.mjs` writes one request file and never talks to Telegram.
 2. Only the approver process (`bot.mjs`) holds the bot token. The owner starts it in his own terminal through `maple-secret`; agents cannot read the credential store, and the hook denies agent commands that run the process or handle its token.
-3. A tap counts only when it arrives from Telegram's API over HTTPS (`api.telegram.org`, fixed in code, no override), from a Telegram user id on the approver list the process loaded at start, pressed on the message the process sent to that approver, carrying the random value the process generated for that request.
+3. A tap counts only when it arrives from Telegram's API over HTTPS (`api.telegram.org`, fixed in code, no override), from a Telegram user id on the approver list the process loaded at start, pressed on the message the process sent to that approver and still showing the text it sent, carrying the random value the process generated for that request.
 4. The approval is built from the request **as it was posted**, held in the process's memory. The request file is not read again, so changing it after the message went out changes nothing.
 5. A request is used once and waits 30 minutes at most. Every post, decision and refused tap is appended to `maple/approvals/log.jsonl`.
 
@@ -44,7 +44,7 @@ All of it in your own terminal (PowerShell), from the project folder, never insi
    ```
    node "<plugin>/scripts/secrets/maple-secret.mjs" run --env MAPLE_APPROVAL_BOT_TOKEN=<Project>-Approval-Bot-Token -- node "<plugin>/scripts/approvals/bot.mjs"
    ```
-   It prints the bot's name and the approvers it will accept. Ctrl+C stops it.
+   It prints the bot's name and the approvers it will accept. Ctrl+C stops it. One approver process per project: a second start (and `pair`) is refused while one is alive.
 
 Who is paired: `node "<plugin>/scripts/approvals/pair.mjs" list`. Remove one: `node "<plugin>/scripts/approvals/pair.mjs" remove --label <label>`. Stop the approver process while pairing, and restart it after any change to the list (it loads the list once, at start).
 
@@ -69,7 +69,7 @@ Project ref: <ref>
 Versions (2):
   20261004120000
   20261004130000
-Approve = these versions may be pushed to this project for 30 minutes after the tap.
+Approve = these versions may be pushed AND repaired (migration repair) on this project until the approval expires, 30 minutes after the tap.
 Requested by: <who> (as written by the requester)
 Request id: 0123456789ab
 This request expires: 2026-12-10T10:30:00.000Z (30 minutes after it was made)
@@ -77,7 +77,7 @@ Note from the requester (unverified): <note>
 [ Approve ] [ Reject ]
 ```
 
-After a decision every approver's copy loses its buttons and gains one line: `Approved by <label> at <time>, valid until <time>.`, `REJECTED by <label> ...` or `EXPIRED ...`. A second tap is answered "Already decided". A tap by anyone not on the list is answered "You are not an approver for this project" and logged.
+After a decision every approver's copy loses its buttons and gains one line: `Approved by <label> at <time>, valid until <time>.`, `REJECTED by <label> ...` or `EXPIRED ...`. A second tap is answered "Already decided"; a tap on a request from an earlier run of the process is answered with what the request file records (already approved, rejected or expired) and writes nothing. A tap by anyone not on the list is answered "You are not an approver for this project" and logged. If handling a tap fails, the phone shows "Failed, tap again."
 
 ## Files
 
@@ -92,13 +92,14 @@ All under `<git-common-dir>/maple/approvals/` (shared by every worktree of the p
 
 ## Hook rules (prod-migration-guard)
 
-Denied for every agent tool call: running `approvals/bot.mjs` or `approvals/pair.mjs` (directly, through a wrapper or shell, after a `cd`, copied, imported from inline code, redirected into an interpreter); any write, move or delete under `maple/approvals/` (shell or Write/Edit); any command that sets `MAPLE_APPROVAL_BOT_TOKEN` or names an `approval-bot-token` credential target (so keep that suffix in the target name). Allowed: running `request.mjs`, and reading anything in the tree.
+Denied for every agent tool call: running `approvals/bot.mjs` or `approvals/pair.mjs` (directly, through a wrapper or shell, after a `cd`, copied, imported from inline code, redirected into an interpreter); any write, move or delete under `<git-common-dir>/maple/approvals/` (shell or Write/Edit; a path through `.git/` or one that resolves into the common dir, not a `maple/approvals/` folder elsewhere in the project); any command that sets `MAPLE_APPROVAL_BOT_TOKEN` or names an `approval-bot-token` credential target (so keep that suffix in the target name). Allowed: running `request.mjs` (the text of `--note` and `--requested-by` is not inspected), reading anything in the tree (`cat`, `ls`, `grep`, `find` without `-delete`/`-exec`, `jq`, `sort`, `awk`, all without a redirect), `node --check` on the scripts, and `maple-secret.mjs exists <target>` for the token (true/false only).
 
 ## Known limits
 
 - The approver process must be running in a terminal on the owner's machine. No terminal, no Telegram approval (`--service` is reserved, not built). If it restarts, requests it had posted are marked expired; ask again.
 - The approval is reusable until it expires, exactly like the terminal approval. It is not consumed by one push, and a newer approval replaces it.
 - The hook rules match command text. They stop the obvious routes, not a script written to hide what it does, and not a pipe into an interpreter (`cat bot.mjs | node`; the process still refuses without a terminal). The approval record itself is not signed (#T35).
+- If another program reads the same bot's updates (Telegram answers 409), the process prints a loud warning, expires its open requests and keeps trying; taps made meanwhile may be lost.
 - One request kind (`prod-migration`). At most 5 requests wait for a tap at once; further ones stay pending.
 - Windows is the tested platform (the token comes from Windows Credential Manager through `maple-secret`).
 - Under `maple-secret` the last characters of a program's output are held back until more arrives, so the two owner scripts pad each line they print; a line may show trailing blanks in a narrow terminal.
