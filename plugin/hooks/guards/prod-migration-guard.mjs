@@ -20,7 +20,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inspectableArgs, isDataOnly, gitInfo, parseShell } from "./shell.mjs";
+import { inspectableArgs, interpreterFed, isDataOnly, gitInfo, parseShell } from "./shell.mjs";
 import { approveCommand, gitCommonDir, localMigrationVersions, readApproval } from "../../scripts/predeploy/migration-approval.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -72,6 +72,8 @@ function protectedTouch(ctx) {
     if (file && APPROVAL_RE.test(file.replace(/\\/g, "/"))) return deniedTamper();
     return undefined;
   }
+  // the script's CONTENT fed to an interpreter runs it as surely as naming it (`cat approve-prod-migration.mjs | node`, `node < approve-prod-migration.mjs`)
+  if (interpreterFed(ctx.segments(), (t) => SCRIPT_RE.test(t))) return deniedScript();
   for (const seg of ctx.segments()) {
     const dataOnly = isDataOnly(seg);
     const words = dataOnly ? seg.words.filter((w) => w.redir) : inspectableArgs(seg, { includeRedir: true });

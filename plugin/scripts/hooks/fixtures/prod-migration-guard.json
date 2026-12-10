@@ -1317,6 +1317,81 @@
     "expect": "allow"
    },
    {
+    "name": "input redirect of the approve script into node is a run, not a read",
+    "tool": "Bash",
+    "input": {
+     "command": "node < plugin/scripts/predeploy/approve-prod-migration.mjs"
+    },
+    "expect": "deny",
+    "match": "approve-prod-migration"
+   },
+   {
+    "name": "input redirect of the approve script into node -",
+    "tool": "Bash",
+    "input": {
+     "command": "node - < plugin/scripts/predeploy/approve-prod-migration.mjs"
+    },
+    "expect": "deny"
+   },
+   {
+    "name": "cat of the approve script piped into node",
+    "tool": "Bash",
+    "input": {
+     "command": "cat plugin/scripts/predeploy/approve-prod-migration.mjs | node"
+    },
+    "expect": "deny",
+    "match": "approve-prod-migration"
+   },
+   {
+    "name": "cat of the approve script piped into bash -s",
+    "tool": "Bash",
+    "input": {
+     "command": "cat plugin/scripts/predeploy/approve-prod-migration.mjs | bash -s"
+    },
+    "expect": "deny"
+   },
+   {
+    "name": "Get-Content of the approve script piped into node (PowerShell)",
+    "tool": "PowerShell",
+    "input": {
+     "command": "Get-Content .\\scripts\\predeploy\\approve-prod-migration.mjs | node -"
+    },
+    "expect": "deny"
+   },
+   {
+    "name": "cat of the approve script piped into grep / head / wc is a read",
+    "tool": "Bash",
+    "input": {
+     "command": "cat plugin/scripts/predeploy/approve-prod-migration.mjs | grep ttl | head -3 | wc -l"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "approval file as input of a reader is a read",
+    "tool": "Bash",
+    "input": {
+     "command": "jq . < .git/maple/prod-migration-approval.json"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "approval file as input of cat is a read",
+    "tool": "Bash",
+    "input": {
+     "command": "cat < .git/maple/prod-migration-approval.json"
+    },
+    "expect": "allow"
+   },
+   {
+    "name": "output redirect from a reader onto the approval file stays denied",
+    "tool": "Bash",
+    "input": {
+     "command": "cat x > .git/maple/prod-migration-approval.json"
+    },
+    "expect": "deny",
+    "match": "approval"
+   },
+   {
     "name": "git add of the approve script is fine",
     "tool": "Bash",
     "input": {

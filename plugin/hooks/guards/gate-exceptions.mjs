@@ -13,7 +13,7 @@
 // because its paths cannot be resolved: conservative, and only ever reached for a segment that is not recognisably a reader.
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gitInfo, inspectableArgs, isAbsPath, isDataOnly, normPath, parseShell } from "./shell.mjs";
+import { gitInfo, inspectableArgs, interpreterFed, isAbsPath, isDataOnly, normPath, parseShell } from "./shell.mjs";
 import { SHELLS, SHELL_CMD_FLAGS, isReader, packageScript } from "./prod-migration-guard.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -45,6 +45,7 @@ function shellInner(seg, shell) {
   const i = seg.args.findIndex((w) => SHELL_CMD_FLAGS.test(w.text));
   if (i < 0 || i + 1 >= seg.args.length) return null;
   let text = seg.args.slice(i + 1).map((w) => w.text).join(" ");
+  if (text === "-") return null; // `pwsh -Command -`: the code comes from stdin; the segment itself stays visible
   if (/^-(encodedcommand|ec)$/i.test(seg.args[i].text)) {
     try { text = Buffer.from(text, "base64").toString("utf16le"); } catch { /* keep the raw text */ }
   }
@@ -228,7 +229,10 @@ function namesEmergency(text) {
 
 /** True when a non-reading segment of the command (wrappers and package scripts opened) names emergency.mjs. */
 export function emergencyHit(ctx) {
-  for (const { seg } of expandSegments(ctx.segments(), ctx.shell, ctx.cwd)) {
+  const expanded = expandSegments(ctx.segments(), ctx.shell, ctx.cwd);
+  // its CONTENT piped or redirected into an interpreter runs it as surely as naming it does (`cat emergency.mjs | node`, `node - < emergency.mjs`)
+  if (interpreterFed(expanded.map((e) => e.seg), namesEmergency)) return true;
+  for (const { seg } of expanded) {
     if (isDataOnly(seg)) continue;
     const words = inspectableArgs(seg, { includeRedir: true }).slice();
     const plain = words.filter((w) => w.redir !== ">");

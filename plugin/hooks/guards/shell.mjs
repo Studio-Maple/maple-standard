@@ -14,6 +14,7 @@ const WRAPPERS = new Set(["sudo", "nohup", "command", "time", "exec", "call", "b
 const CD_VERBS = new Set(["cd", "set-location", "sl", "chdir", "pushd"]);
 const DATA_ONLY = new Set(["echo", "printf", "write-host", "write-output", "write-error", "write-verbose", "write-warning"]);
 // Flags whose NEXT word is free text (a message / title / body), never a path or a command.
+let PIPE_SEQ = 0; // pipeline ids: segments joined by `|` / `|&` share one (unique across parses)
 const MESSAGE_FLAGS = new Set(["-m", "--message", "--body", "-b", "--title", "--notes", "--description"]);
 
 /** Normalise a path to lower-case forward-slash form: `/c/x`, `C:\x`, `C:/x`, `/cygdrive/c/x` -> `c:/x`. */
@@ -49,6 +50,7 @@ class Parser {
     this.out = [];
     this.cd = null;
     this.anchored = false;
+    this.pipe = ++PIPE_SEQ;
   }
 
   /** Parse a command list; `inSub` stops at the unquoted `)` that closes a `$(`. */
@@ -60,11 +62,12 @@ class Parser {
     const heredocs = [];
     const startWord = () => { if (!w) w = { text: "", quoted: false, sub: false, redir: redirNext }; return w; };
     const flushWord = () => { if (w) { words.push(w); w = null; redirNext = false; } };
-    const flushSeg = () => {
+    const flushSeg = (keepPipe = false) => {
       flushWord();
       if (words.length) this.push(words, nested);
       words = [];
       redirNext = false;
+      if (!keepPipe) this.pipe = ++PIPE_SEQ;
     };
 
     while (this.i < s.length) {
@@ -77,7 +80,7 @@ class Parser {
         continue;
       }
       if (c === "#" && !w) { while (this.i < s.length && s[this.i] !== "\n") this.i++; continue; }
-      if (c === ";" || c === "|") { flushSeg(); this.i++; if (c === "|" && s[this.i] === "|") this.i++; else if (c === "|" && s[this.i] === "&") this.i++; continue; }
+      if (c === ";" || c === "|") { flushSeg(c === "|" && s[this.i + 1] !== "|"); this.i++; if (c === "|" && s[this.i] === "|") this.i++; else if (c === "|" && s[this.i] === "&") this.i++; continue; }
       if (c === "&") {
         if (s[this.i + 1] === "&") { flushSeg(); this.i += 2; continue; }
         if (this.ps && !w && words.length === 0) { this.i++; continue; } // PowerShell call operator
@@ -234,7 +237,7 @@ class Parser {
     if (!rest.length) return;
     const verb = baseName(rest[0].text.toLowerCase());
     const args = rest.slice(1).filter((x) => !x.redir);
-    const seg = { verb, args, words: rest, env, cd: this.cd, anchored: this.anchored, nested: Boolean(nested) };
+    const seg = { verb, args, words: rest, env, cd: this.cd, anchored: this.anchored, nested: Boolean(nested), pipe: this.pipe };
     if (CD_VERBS.has(verb)) {
       const operands = args.filter((a) => !/^-(path|literalpath|p|lp)$/i.test(a.text) && !a.text.startsWith("--"));
       const target = operands.find((a) => !a.text.startsWith("-"))?.text;
@@ -275,6 +278,40 @@ export function inspectableArgs(seg, { includeRedir = false } = {}) {
     out.push(args[n]);
   }
   return out;
+}
+
+/** Verbs that run code they are given: a shell, or a language runtime. */
+export const INTERPRETERS = new Set(["node", "nodejs", "deno", "bun", "bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd", "python", "python3", "py"]);
+const CODE_FLAGS = /^(-c|-e|-p|-command|-encodedcommand|-ec|--eval|--print|\/c)$/i;
+
+/** An interpreter with no script file and no inline code: it executes whatever arrives on its stdin (`node`, `node -`, `bash`, `bash -s`, `pwsh -Command -`). */
+function readsCodeFromStdin(seg) {
+  if (!INTERPRETERS.has(seg.verb)) return false;
+  const a = seg.args.map((w) => w.text);
+  const i = a.findIndex((t) => CODE_FLAGS.test(t));
+  if (i >= 0) return /^-(command|c)$/i.test(a[i]) && a[i + 1] === "-"; // inline code, unless the code is "-" (stdin)
+  const operands = a.filter((t) => !t.startsWith("-") && !((seg.verb === "deno" || seg.verb === "bun") && t === "run"));
+  return operands.length === 0 || (operands.length === 1 && operands[0] === "-") || a.includes("-");
+}
+
+/**
+ * True when the CONTENT of a script named by `names(text)` is fed to an interpreter: an earlier segment of the same pipeline names it
+ * (`cat x.mjs | node`, `Get-Content x | node -`), or an interpreter reads it by input redirect (`node < x.mjs`, `node - < x.mjs`).
+ * Readers further down (`| grep`, `| head`, `| wc`) are not interpreters and stay allowed. `segments` may mix several parses.
+ */
+export function interpreterFed(segments, names) {
+  const texts = (seg) => [seg.verb, ...inspectableArgs(seg, { includeRedir: true }).map((w) => w.text)];
+  for (let j = 0; j < segments.length; j++) {
+    const sink = segments[j];
+    if (!INTERPRETERS.has(sink.verb)) continue;
+    if (sink.words.some((w) => w.redir === "<" && names(w.text))) return true;
+    if (!readsCodeFromStdin(sink)) continue;
+    for (let i = 0; i < j; i++) {
+      const src = segments[i];
+      if (src.pipe === sink.pipe && !isDataOnly(src) && texts(src).some(names)) return true;
+    }
+  }
+  return false;
 }
 
 /** `git [-C d] [-c k=v] <sub> ...` -> { sub, args, dir, cfg } or null when the segment is not git. */
