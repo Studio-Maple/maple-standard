@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T39 — Commands and skills: every plugin script call resolves the newest installed copy.** 15 command and skill files still call plugin scripts through the session-start plugin root, so a long-lived session keeps running old code after a fix lands (seen: an old /ticket client made a duplicate task). Route every node script call through hooks/run-latest.mjs, give the bash worktree scripts (wt-start, wt-land, wt-preview, wt-reap) the same newest-copy resolution, and add a lint that fails on a direct plugin-root script call in commands or skills.
+  planned: 2026-12-12
+  by: plugin CEO
+
 - [ ] **#T38 — Pre-deploy: catch new image CVEs at the start of the run.** A release lost 75 minutes when the Trivy database published new advisories for third-party images mid-day and the image scan ran last. At the start of a run: refresh the Trivy DB once, compare its date with the last green stamp's, and scan the third-party (pulled, not built) images first as a blocker; findings covered by dated image debt still pass. Built images stay in the long phase. Tests with a fake trivy.
   planned: 2026-12-11
   by: plugin CEO
