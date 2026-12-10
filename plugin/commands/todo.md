@@ -10,7 +10,7 @@ Use the plugin task CLI. It resolves `maple.config.json` `docs.tasks` first; onl
 node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/docs/task.mjs --root "$(git rev-parse --show-toplevel)" list
 node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/docs/task.mjs --root "$(git rev-parse --show-toplevel)" add "Title" --body "Details" --section Inbox --set priority=P1
 node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/docs/task.mjs --root "$(git rev-parse --show-toplevel)" set 106 status=review
-node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/docs/task.mjs --root "$(git rev-parse --show-toplevel)" done 106
+node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/docs/task.mjs --root "$(git rev-parse --show-toplevel)" done 106 --landed <sha>   # or: done 106 --no-evidence --why "<reason>" (a close needs a landed SHA or a reason)
 node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/docs/task.mjs --root "$(git rev-parse --show-toplevel)" title 106 "New title"
 # From another repo, target a desk app instead:
 node "$CLAUDE_PLUGIN_ROOT/hooks/run-latest.mjs" scripts/docs/task.mjs --app MapleLens list

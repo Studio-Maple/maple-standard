@@ -250,7 +250,7 @@ export async function run(argv, env = process.env) {
     let note = "";
     if (!isDone(task)) {
       if (landed !== undefined) extra.push(["landed", landed.trim()]);
-      if (noEvidence) extra.push(["evidence", "none"], ["why", why.trim().replace(/s+/g, " ")]);
+      if (noEvidence) extra.push(["evidence", "none"], ["why", why.trim().replace(/\s+/g, " ")]);
       note = enforceClose(root, ref, { ...task.fields, ...Object.fromEntries(extra) }, { unchecked: Boolean(parsed.app) && landed !== undefined });
     }
     const lines = text.split(/\r?\n/);

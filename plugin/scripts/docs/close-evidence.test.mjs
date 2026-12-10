@@ -66,8 +66,8 @@ try {
   // evidence: none
   reset(task(8)); r = run(["--root", repo, "done", "8", "--no-evidence"]);
   check("--no-evidence without --why is refused", r.status === 1 && /needs --why/.test(r.stderr));
-  r = run(["--root", repo, "done", "8", "--no-evidence", "--why", "Owner decided to drop it."]);
-  check("--no-evidence --why sets evidence: none + why: and closes", r.status === 0 && /evidence: none/.test(text()) && /why: Owner decided to drop it\./.test(text()) && /status: done/.test(text()), r.stderr);
+  r = run(["--root", repo, "done", "8", "--no-evidence", "--why", "Owner  process status:  decided to drop it."]);
+  check("--no-evidence --why sets evidence: none + why: and closes", r.status === 0 && /evidence: none/.test(text()) && /why: Owner process status: decided to drop it\./.test(text()) && /status: done/.test(text()), r.stderr);
   reset(task(9, "  evidence: none\n")); r = run(["--root", repo, "done", "9"]);
   check("evidence: none without a why: line is refused, names why", r.status === 1 && /needs a `why:` line/.test(r.stderr), r.stderr);
   reset(task(10, "  evidence: none\n  why: research only\n")); r = run(["--root", repo, "done", "10"]);
@@ -103,6 +103,15 @@ try {
   check("--app, no code repo: a sha only in the field is refused (git cannot answer)", r.status === 1 && /git cannot answer/.test(r.stderr), r.stderr);
   r = run(["--root", proj, "done", "41", "--landed", "abc1234"]);
   check("--root (not --app) outside a git repo is refused, not accepted", r.status === 1 && /git cannot answer/.test(r.stderr), r.stderr);
+
+  // 6. land writes landed: <date> <short sha> of the landed tip, never closes the task
+  const land = readFileSync(join(HERE, "..", "agent-wt", "maple-land.sh"), "utf8");
+  cfg();
+  check("maple-land.sh sets landed= from the landed tip and status=review, not done", land.includes('--set "landed=$LANDED_VALUE"') && land.includes('LANDED_VALUE="$(date +%F) ${LANDED_SHA:0:7}"') && land.includes('--set "status=review"') && !land.includes("status=done"));
+  reset(task(50, `  landed: 2026-12-10 ${D.slice(0, 7)}
+  status: review
+`)); r = run(["--root", repo, "done", "50"]);
+  check("a task as land leaves it (landed tip + status review) closes with a plain done", r.status === 0 && /status: done/.test(text()), r.stderr);
 
   // 5. ledger-guard: text level only
   const g = join(base, "guard"); mkdirSync(join(g, "docs"), { recursive: true }); git(g, "init", "-q");

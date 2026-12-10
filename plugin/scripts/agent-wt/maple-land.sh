@@ -106,6 +106,8 @@ if $PUSH; then
 
   if TASK_REF="$(git config --get "branch.$BRANCH.maple-task" 2>/dev/null)" && [ -n "$TASK_REF" ]; then
     TASK_FIELDS_SCRIPT="$PLUGIN_ROOT/scripts/agent-wt/task-fields.mjs"
+    # `landed:` carries the landed tip (an ancestor of $MAPLE_TARGET) so a later `task.mjs done` passes the close rule; land never closes the task.
+    [ -n "$LANDED_SHA" ] || maple_warn "land result carried no sha: task $TASK_REF gets no landed: field"
     LANDED_VALUE="$(date +%F) ${LANDED_SHA:0:7}"
     if ! TASK_FIELDS_OUT="$(node "$TASK_FIELDS_SCRIPT" --root "$MAPLE_MAIN_ROOT" --task "$TASK_REF" --set "landed=$LANDED_VALUE" --set "status=review" 2>&1)"; then
       maple_warn "could not update task $TASK_REF: $(printf '%s' "$TASK_FIELDS_OUT" | tr '\r\n' '  ')"
