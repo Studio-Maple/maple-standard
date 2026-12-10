@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D109 | 2026-12-10 | Critical CVEs on an unchanged image, and pre-deploy scans after a docs-only commit
+Owner, 2026-12-11. (1) A critical CVE with a fix available blocks the release even on a third-party image identical to production: the one named exception to D107. (2) A critical with no fix status on an unchanged image is dated debt with a loud line, not a block. (3) Amends D077: when a commit changes only docs or data and the code hash equals the one already scanned, the pre-deploy scan results are reused; code that was tested is not tested again.
+
 ## D108 | 2026-12-10 | Tickets block everywhere; one-line progress log every 5 minutes
 Owner, 2026-12-10. Session tickets run in block mode in every project (D099, D100), and the desks must serve every project so it is real. A session holding a ticket logs one short sentence on its task every 5 minutes; 'nothing new' is a valid log. Enforcement is code that blocks (guard deny, desk checks, gate and lint checks), never a text nudge; a hook that only prints is not enforcement.
 
