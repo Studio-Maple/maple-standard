@@ -5,6 +5,14 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.39.1] - 2026-12-10
+
+Plugin v0.39.1: the gate lock runs a bare npm or pnpm on Windows.
+
+### Fixed
+
+- **Gate lock: a bare `npm`/`pnpm` command failed at once with exit 127 on Windows.** The direct spawn fails (the real file is `npm.cmd`) and the wrapper retries through a shell, but the dead first child's `close` event settled the run before the retry did. The wrapper now ignores that event, and records the retried child as the slot's child. Found by a consuming project's pre-push hook.
+
 ## [0.39.0] - 2026-12-10
 
 Plugin v0.39.0: the pre-deploy gate runs its cheap blockers first.

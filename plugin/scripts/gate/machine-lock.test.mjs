@@ -135,6 +135,12 @@ await t("exit code passes through; the slot is released when the child fails", a
     assert.equal(await r.exited, code);
     assert.ok(!existsSync(join(f.home, "slot-0")), `slot released after exit ${code}`);
   }
+  // A bare `npm` is npm.cmd on Windows: the direct spawn fails (ENOENT) and the shell retry must be the one
+  // that settles the run. The dead first child's `close` once won that race and the run "failed" with 127.
+  const npm = wrapper(["--", "npm", "--version"], baseEnv(f.home));
+  assert.equal(await npm.exited, 0, "a bare npm runs through the wrapper; stderr: " + npm.err());
+  assert.match(npm.out(), /\d+\.\d+\.\d+/, "and its output comes through");
+  assert.ok(!existsSync(join(f.home, "slot-0")), "slot released after the npm run");
   const missing = wrapper(["--", "definitely-not-a-command-xyz"], baseEnv(f.home));
   assert.notEqual(await missing.exited, 0);
   assert.ok(!existsSync(join(f.home, "slot-0")), "slot released when the command cannot start");

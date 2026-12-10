@@ -236,7 +236,15 @@ function startChild(cmd, env) {
   h.done = new Promise((resolve) => {
     const wire = (c, retry) => {
       c.once("error", (e) => {
-        if (retry && e.code === "ENOENT" && process.platform === "win32") { h.child = run(true); wire(h.child, false); return; } // pnpm.cmd and friends
+        if (retry && e.code === "ENOENT" && process.platform === "win32") {
+          // pnpm.cmd, npm.cmd and friends. The dead child still emits `close` (a negative code) after `error`;
+          // drop that listener so only the shell retry settles the run.
+          c.removeAllListeners("close");
+          h.child = run(true);
+          if (h.onChild) h.onChild(h.child);
+          wire(h.child, false);
+          return;
+        }
         console.error(`machine-gate-lock: cannot start ${cmd[0]}: ${e.message}`);
         resolve(127);
       });
@@ -262,6 +270,7 @@ export async function runLocked(cmd, { label, env = process.env, cwd = process.c
     const h = startChild(argv, childEnv);
     // record the child pid so a killed wrapper cannot free a still-running gate
     if (h.child.pid && lock.setChild) lock.setChild(h.child.pid);
+    h.onChild = (c) => { if (c.pid && lock.setChild) lock.setChild(c.pid); }; // the shell retry is the real child
     const onSignal = () => killTree(h.child);
     const sigs = ["SIGTERM", "SIGHUP", "SIGBREAK"].filter((s) => { try { process.on(s, onSignal); return true; } catch { return false; } });
     const code = await h.done;
