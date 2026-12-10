@@ -15,6 +15,14 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T63 — Gate rules: warn a week, then block; red-green first.** Owner decision on the board (the board app's D109, 2026-12-11): a new gate rule goes into every app's fast checks, warns for seven days from a dated start, then blocks, with no flag to extend. First rule: a fix's test must fail before the fix (run the new or changed test against the parent commit's code; it must fail there and pass now). Tests for the date switch and for a test that passes on both sides.
+  planned: 2026-12-17
+  by: plugin CEO
+
+- [ ] **#T62 — Capture owner asks in PM sessions.** Owner decision on the board (the board app's D108, 2026-12-11): in PM sessions only, warn mode. A UserPromptSubmit hook appends each owner ask to a local log; the PM links it to a task, answers it or dismisses it within 24 hours; asks still open after that are listed back to the PM at session start and on stop. Needs a marker for which session is a PM. No ask text leaves the machine. Tests incl. the 24-hour list.
+  planned: 2026-12-17
+  by: plugin CEO
+
 - [ ] **#T61 — Credential store: agents cannot write or delete entries.** The credential store guard denies reads and cmdkey writes, but not CredWrite/CredDelete, New-/Remove-StoredCredential, keyring set/delete, security add-/delete-generic-password, secret-tool store/clear, or interpreter code doing the same. Deny every agent write or delete of any entry (the owner path is store-secret.ps1). Reads of names, exists and text mentions stay allowed. A consuming project relies on this for an owner-only ON switch. Fixtures: each write form denied, each mention allowed.
   planned: 2026-12-12
   by: plugin CEO
