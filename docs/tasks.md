@@ -55,35 +55,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
   planned: 2026-12-12
   by: plugin CEO
 
-- [x] **#T36 — maple-land: a pre-push hook rejection is not a non-fast-forward.** When the pre-push hook declines the push, the land queue reports 'push rejected (non-ff: target moved)', retries the batch 3 times and ends with 'target keeps moving'. Classify git push failures: hook declined (stop at once, show the hook output, no retry), non-fast-forward (retry as today), other (stop). Tests with a fixture hook that exits 1.
-  planned: 2026-12-11
-  by: plugin CEO
-  landed: fe40b76f1b
-  status: done
-
-- [x] **#T35 — Owner approvals: close the gaps an agent could walk through.** Audit 2026-12-10: (1) fast-lane --owner-approved is free text any session can pass, no terminal check; (2) allowlist, decisions and image-debt files ask on Write/Edit but shell writes are not guarded; (3) the emergency override script is protected only by its terminal check, not by the hook; (4) the prod-migration approval is reusable until expiry, not single-use; (5) no approval record is signed. Fix 1-4 with hook rules and tests; 5 goes with #T34.
-  planned: 2026-12-12
-  by: plugin CEO
-  evidence: none
-  why: items 2-3 landed as 372e905 (v0.40.1); items 1, 4, 5 moved to the Telegram approvals work (#T34) by owner decision D105
-  status: done
-
 - [ ] **#T34 — Owner approvals over Telegram (prod migration and exception approvals).** Relayed by a PM: an Approve/Reject button in Telegram. A tap writes the same single-use record the CLI writes; agents request, never approve.
   planned: 2026-12-12
   by: plugin CEO
   why: The owner confirmed directly on 2026-12-10 (D105): build it now, migrations first, harden after.
-
-- [x] **#T33 — Pre-deploy blockers --live: cheap security-header check before ZAP.** The blockers-first phase (v0.39.0) does not catch a missing security header on the live site (e.g. HSTS): that finding comes from ZAP's passive rules inside the one long ZAP run. Add a seconds-long header check to the live blockers (same rule ids and exception handling as the ZAP finding, so an allowlisted exception still applies) so the run stops before ZAP starts. Tests with a fake server.
-  planned: 2026-12-12
-  by: plugin CEO
-  landed: dfe8494dbc
-  status: done
-
-- [x] **#T32 — Pre-deploy runner: cheap blockers first, fail fast.** Two production deploys of a consuming project were lost at the end of a long run to findings a 2-minute scan shows (live header scan; gitleaks full-history). Reorder plugin/scripts/predeploy/run.mjs so the cheap blocking scanners (secret history over all refs, live scan when --live) run first and a finding stops the run before the long scanners start. Add a preflight-only mode a project can run before its heavy tier. Tests for order and early stop.
-  planned: 2026-12-11
-  by: plugin CEO
-  landed: 35ab297a10
-  status: done
 
 - [ ] **#T21 — Tickets in block mode across apps (D099).** All work runs through the board: switch session tickets from warn to block in every app's maple.config.json once the desks route every app (v0.32.0) and the desk-down path fails open with a clear message. Roll out one app at a time, starting with MapleWork.
   planned: 2026-12-14

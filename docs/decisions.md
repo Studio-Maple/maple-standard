@@ -14,6 +14,9 @@ Each entry: `## D### | YYYY-MM-DD | title` + 1-2 sentences (≤600 chars,
 gate-enforced). The call and its pointers only — detail lives in the
 affected doc/code/CHANGELOG.
 
+## D107 | 2026-12-10 | A release is never blocked for debt production already has
+Owner (2026-12-10): do not stop, complicate or delay a deployment over a finding the version now in production has too, or has more of. The gate compares the release against the production baseline and blocks only on what the release adds or makes worse; inherited findings are recorded as dated debt and reported. This is the rule behind D106 and decides its edge cases.
+
 ## D106 | 2026-12-10 | Gate blocks only on what the release changes
 Owner approved (2026-12-10) a six-part gate policy: secret scan covers the release's commits; new findings in unchanged third-party images become dated debt unless a critical has a fix; live-scan findings on unchanged surfaces warn; the stamp follows a code hash; a security reviewer may approve confirmed false positives while the owner approves real risk; a migration approval lasts until applied, 24h max. Each rule ships with a test proving a finding on a changed surface still blocks.
 
