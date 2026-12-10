@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T38 — Pre-deploy: catch new image CVEs at the start of the run.** A release lost 75 minutes when the Trivy database published new advisories for third-party images mid-day and the image scan ran last. At the start of a run: refresh the Trivy DB once, compare its date with the last green stamp's, and scan the third-party (pulled, not built) images first as a blocker; findings covered by dated image debt still pass. Built images stay in the long phase. Tests with a fake trivy.
+  planned: 2026-12-11
+  by: plugin CEO
+
 - [ ] **#T37 — Live scan: the configured user agent never reaches ZAP.** predeploy live userAgent is used by the reachability and header probes but buildPlan/containerScript never pass it to ZAP, so a bot-protected site can show the probes and ZAP different pages. Pass it to ZAP (or document that it is probe-only) and add a test on the generated plan.
   planned: 2026-12-12
   by: plugin CEO
