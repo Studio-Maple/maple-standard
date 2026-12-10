@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Ledger flow rule (D096, #T944): validator, task.mjs refusals, the PreToolUse guard and the pre-commit hook.
+// Also the bulk-loss rule (open tasks may not vanish in bulk) at the same three points.
 // Run: node plugin/scripts/docs/check-ledger.test.mjs
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { checkText, newViolations } from "./check-ledger.mjs";
+import { bulkLoss, checkText, isClosed, newViolations, taskStates, tasksIn } from "./check-ledger.mjs";
 import { install } from "./install-ledger-hook.mjs";
+import { writeLedger } from "./task.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CHECK = join(HERE, "check-ledger.mjs"), TASK = join(HERE, "task.mjs");
@@ -100,6 +102,47 @@ check("D098: done and cancelled and checked tasks are exempt", checkText(ledger(
 const oldBad = ledger(L(1, { planned: "2026-12-10", by: null }));
 check("D098 added-only: an old by-less task passes an unrelated edit, a new one fails", newViolations(oldBad, oldBad.replace("body", "body2"), TODAY).length === 0 && newViolations(oldBad, oldBad + L(2, { planned: "2026-12-10", by: null }), TODAY).map((v) => v.id).join() === "#T2");
 check("D098 added-only: changing an old by-less task to by: owner is a NEW violation", newViolations(oldBad, oldBad.replace("  planned: 2026-12-10\n", "  planned: 2026-12-10\n  by: owner\n"), TODAY).map((v) => v.id).join() === "#T1");
+
+// --- bulk-loss rule: open tasks may not vanish in bulk (the pure function; its three enforcement points are tested further down)
+const OPEN = { planned: "2026-12-10" };
+const blocks = (n, isOpen) => Array.from({ length: n }, (_, i) => ({ id: i + 1, open: isOpen(i + 1), text: isOpen(i + 1) ? L(i + 1, OPEN) : L(i + 1, { status: "done" }, "x") }));
+const text = (bs) => ledger(...bs.map((b) => b.text));
+const without = (bs, drop) => bs.filter((b) => !drop(b));
+const listed = (msg) => ((msg ?? "").split("gone: ")[1] ?? "").split("\n")[0].match(/#T\d+/g) ?? [];
+// The incident shape: a ledger of 330 tasks (about 140 open) rewritten down to its last 13 entries.
+const incident = blocks(330, (i) => i % 7 < 3), incidentAfter = without(incident, (x) => x.id <= 317);
+const incidentOpenLost = incident.filter((x) => x.id <= 317 && x.open).length;
+{
+  const ten = blocks(10, () => true);
+  let b = bulkLoss(text(ten), text(without(ten, (x) => x.id <= 3)));
+  check("bulk loss: exactly 3 open tasks lost passes with a warning line", !b.error && /^warning: .*loses 3 open task/.test(b.warning ?? "") && b.lostOpen.join() === "#T1,#T2,#T3", JSON.stringify(b));
+  b = bulkLoss(text(ten), text(without(ten, (x) => x.id <= 4)));
+  check("bulk loss: 4 open tasks lost fails with the count, the ids, the fix and 'no override flag'", /loses 4 open tasks/.test(b.error ?? "") && /#T1, #T2, #T3, #T4/.test(b.error) && /task\.mjs done <ID>/.test(b.error) && /status=cancelled/.test(b.error) && /no override flag/.test(b.error) && !b.warning, JSON.stringify(b));
+  const closed = ten.map((x) => (x.id <= 4 ? { ...x, text: L(x.id, { status: "done" }, "x") } : x.id <= 8 ? { ...x, text: L(x.id, { status: "cancelled" }) } : x));
+  b = bulkLoss(text(ten), text(closed));
+  check("bulk loss: closing or cancelling tasks is not a loss", !b.error && !b.warning && b.lost === 0, JSON.stringify(b));
+  b = bulkLoss(text(closed), text(without(closed, (x) => x.id <= 8)));
+  check("bulk loss: sweeping the closed and cancelled entries passes without a warning (8 of 10 entries leave)", !b.error && !b.warning && b.lost === 8 && b.lostOpen.length === 0, JSON.stringify(b));
+  const mixed = blocks(100, (i) => i > 70);
+  b = bulkLoss(text(mixed), text(without(mixed, (x) => !x.open)));
+  check("bulk loss: a sweep of 70 closed entries out of 100 passes (only open tasks count)", !b.error && !b.warning && b.lost === 70 && !b.wholesale, JSON.stringify(b));
+  const mostly = blocks(40, (i) => i <= 2);
+  b = bulkLoss(text(mostly), ledger(L(40, { status: "done" }, "x")));
+  check("bulk loss: a wholesale rewrite is refused even when only 2 of the lost entries were open", /loses 39 of its 40 task entries \(more than half\), 2 of them open/.test(b.error ?? "") && /no override flag/.test(b.error), JSON.stringify(b));
+  const small = blocks(12, (i) => i <= 2);
+  b = bulkLoss(text(small), text(without(small, (x) => x.id <= 10)));
+  check("bulk loss: under 20 lost entries the wholesale rule does not apply (2 open lost = warning)", !b.error && !!b.warning && !b.wholesale, JSON.stringify(b));
+  check("bulk loss: a new file and a file with fewer than 4 tasks are not checked", !bulkLoss(null, text(ten)).checked && !bulkLoss("", "").checked && !bulkLoss(text(blocks(3, () => true)), "# Tasks\n").error && !!bulkLoss(text(blocks(4, () => true)), "# Tasks\n").error);
+  const reshuffled = `# Tasks\n\n## Now\n\n${ten.slice(5).map((x) => x.text).join("")}## Later\n\n### Parked\n\n${ten.slice(0, 5).map((x) => x.text).join("")}`;
+  b = bulkLoss(text(ten), reshuffled);
+  check("bulk loss: heading-only reshuffles and reordering pass without a warning", !b.error && !b.warning && b.lost === 0, JSON.stringify(b));
+  b = bulkLoss(text(ten), text(ten).replaceAll(" — Title", " Title"));
+  check("bulk loss: an entry whose title line was mangled still counts as present", !b.error && !b.warning, JSON.stringify(b));
+  b = bulkLoss(text(ten).replaceAll("\n", "\r\n"), text(without(ten, (x) => x.id <= 4)));
+  check("bulk loss: CRLF and LF versions compare the same", b.lostOpen.length === 4 && !!b.error, JSON.stringify(b));
+  b = bulkLoss(text(incident), text(incidentAfter));
+  check("bulk loss REGRESSION (incident shape): 330 tasks cut to 13 is refused with the count and only the first 20 ids", incidentOpenLost > 130 && new RegExp(`loses ${incidentOpenLost} open tasks`).test(b.error ?? "") && /317 of its 330 task entries/.test(b.error) && listed(b.error).length === 20 && new RegExp(`and ${incidentOpenLost - 20} more`).test(b.error), (b.error ?? "").slice(0, 400));
+}
 
 // --- CLI
 const base = realpathSync(mkdtempSync(join(tmpdir(), "maple-ledger-")));
@@ -203,6 +246,28 @@ try {
   p = t("done", "2", "--no-evidence", "--why", "fixture, no code");
   check("done needs neither field", p.status === 0, p.stderr);
 
+  // --- bulk-loss rule in task.mjs: its own operations never trip it, and its writer refuses a bulk loss
+  {
+    const br = join(base, "bulk-task"); mkdirSync(br); spawnSync("git", ["init", "-q"], { cwd: br });
+    const bf = join(br, "tasks.md"), thirty = blocks(30, () => true), orig = text(thirty);
+    writeFileSync(join(br, "maple.config.json"), JSON.stringify({ docs: { tasks: bf }, maplework: { pmSession: "pm-config" } }));
+    writeFileSync(bf, orig);
+    const bt = (...a) => node([TASK, "--root", br, ...a], { env });
+    const runs = [1, 2, 3, 4, 5].map((n) => bt("done", String(n), "--no-evidence", "--why", "fixture, no code")).concat([6, 7, 8, 9, 10].map((n) => bt("set", String(n), "status=cancelled")), [bt("title", "11", "Renamed eleven"), bt("set", "12", "priority=P1"), bt("add", "One more", "--planned", "2026-12-14")]);
+    const afterOps = readFileSync(bf, "utf8"), ops = bulkLoss(orig, afterOps);
+    check("task.mjs: 5 done + 5 cancelled + title + set + add all pass and lose nothing", runs.every((x) => x.status === 0 && !/bulk-loss/.test(x.stderr)) && !ops.error && !ops.warning && ops.lost === 0 && taskStates(afterOps).size === 31, runs.map((x) => x.stderr).join("") + JSON.stringify(ops));
+    const swept = ledger(...tasksIn(afterOps).filter((x) => !isClosed(x)).map((x) => L(x.id.slice(2), OPEN)));
+    let threw = "";
+    try { writeLedger(bf, swept); } catch (e) { threw = e.message; }
+    check("task.mjs writer: the sweep of the 10 closed and cancelled entries is written", threw === "" && taskStates(readFileSync(bf, "utf8")).size === 21, threw);
+    const keep = readFileSync(bf, "utf8");
+    try { writeLedger(bf, ledger(L(30, OPEN), L(31, OPEN))); } catch (e) { threw = e.message; }
+    check("task.mjs writer: a bulk loss of open tasks is refused and nothing is written", /bulk-loss rule/.test(threw) && /loses 19 open tasks/.test(threw) && /no override flag/.test(threw) && readFileSync(bf, "utf8") === keep, threw);
+    threw = "";
+    try { writeLedger(join(br, "fresh.md"), ledger(L(1, OPEN))); } catch (e) { threw = e.message; }
+    check("task.mjs writer: a new file is written", threw === "" && existsSync(join(br, "fresh.md")), threw);
+  }
+
   // --- PreToolUse guard
   const proj = join(base, "proj"); mkdirSync(proj); spawnSync("git", ["init", "-q"], { cwd: proj });
   const ptasks = join(proj, "docs", "tasks.md"); mkdirSync(join(proj, "docs"));
@@ -234,6 +299,40 @@ try {
   check("guard: sed -i on the ledger is denied", !!g.deny);
   g = await run("Bash", { command: `node plugin/scripts/docs/task.mjs set 1 priority=P1 && cat ${ptasks.replace(/\\/g, "/")}` });
   check("guard: task.mjs and reads are allowed", !g.deny);
+  // --- bulk-loss rule in the guard: the RESULTING content is compared with the file on disk
+  {
+    const bigT = text(incident), fwd = ptasks.replace(/\\/g, "/");
+    const span = (from, to) => incident.filter((x) => x.id >= from && x.id <= to).map((x) => x.text).join("");
+    const openIds = incident.filter((x) => x.open).map((x) => x.id), closedIds = incident.filter((x) => !x.open).map((x) => x.id);
+    const one = (id) => incident[id - 1].text;
+    writeFileSync(ptasks, bigT);
+    g = await run("Write", { file_path: ptasks, content: text(incidentAfter) });
+    check("guard REGRESSION (incident shape): a Write cutting 330 tasks to 13 is denied", !!g.deny && new RegExp(`loses ${incidentOpenLost} open tasks`).test(g.deny) && listed(g.deny).length === 20 && /no override flag/.test(g.deny), (g.deny ?? "").slice(0, 300));
+    g = await run("Edit", { file_path: ptasks, old_string: span(10, 60), new_string: "" });
+    check("guard: an Edit replacing a big block that holds many open tasks is denied", !!g.deny && /bulk loss of open tasks/.test(g.deny) && /task\.mjs done/.test(g.deny), (g.deny ?? "").slice(0, 300));
+    g = await run("Edit", { file_path: ptasks, old_string: span(10, 60), new_string: "- [ ] **#T10 — Merged everything.** body\n  planned: 2026-12-10\n  by: pm-test\n\n" });
+    check("guard: the same Edit that folds the block into one task is denied too", !!g.deny && /bulk loss/.test(g.deny), (g.deny ?? "").slice(0, 200));
+    g = await run("MultiEdit", { file_path: ptasks, edits: openIds.slice(0, 3).map((id) => ({ old_string: one(id), new_string: "" })) });
+    check("guard: exactly 3 open tasks removed passes with a warning", !g.deny && g.warns.some((w) => /bulk-loss rule: warning: .*loses 3 open task/.test(w)), JSON.stringify(g).slice(0, 300));
+    g = await run("MultiEdit", { file_path: ptasks, edits: openIds.slice(0, 4).map((id) => ({ old_string: one(id), new_string: "" })) });
+    check("guard: 4 open tasks removed is denied", !!g.deny && /loses 4 open tasks/.test(g.deny), (g.deny ?? "").slice(0, 200));
+    g = await run("MultiEdit", { file_path: ptasks, edits: closedIds.slice(0, 60).map((id) => ({ old_string: one(id), new_string: "" })) });
+    check("guard: sweeping 60 closed entries passes without a warning", !g.deny && !g.warns.some((w) => /bulk-loss/.test(w)), JSON.stringify(g).slice(0, 300));
+    g = await run("Write", { file_path: ptasks, content: `# Tasks\n\n## Next\n\n${incident.slice(100).map((x) => x.text).join("")}## Later\n\n${incident.slice(0, 100).map((x) => x.text).join("")}` });
+    check("guard: a Write that only reshuffles headings and order passes", !g.deny && !g.warns.some((w) => /bulk-loss/.test(w)), JSON.stringify(g).slice(0, 300));
+    g = await run("Write", { file_path: join(proj, "docs", "tasks.md").replace("tasks.md", "other-tasks.md"), content: "x" });
+    check("guard: bulk loss only looks at the ledger file", !g.deny);
+    g = await run("Bash", { command: `echo "# Tasks" > ${fwd}` });
+    check("guard: a shell truncation of the ledger is still denied outright", !!g.deny, g.deny);
+    writeFileSync(join(proj, "maple.config.json"), JSON.stringify({ hooks: { ledgerGuard: "warn" } }));
+    g = await run("Write", { file_path: ptasks, content: text(incidentAfter) });
+    check("guard: hooks.ledgerGuard=warn does not downgrade a bulk loss (no override)", !!g.deny && /bulk loss/.test(g.deny), JSON.stringify(g).slice(0, 200));
+    rmSync(ptasks);
+    g = await run("Write", { file_path: ptasks, content: text(incidentAfter) });
+    check("guard: a brand-new ledger file passes", !g.deny, g.deny);
+    writeFileSync(join(proj, "maple.config.json"), JSON.stringify({ project: { name: "t", slug: "t" } }));
+    writeFileSync(ptasks, content);
+  }
   writeFileSync(join(proj, "maple.config.json"), JSON.stringify({ hooks: { ledgerGuard: "off" } }));
   g = await evaluate({ tool_name: "Write", tool_input: { file_path: ptasks, content: content + L(3, {}) }, cwd: join(proj, "docs") });
   check("guard: hooks.ledgerGuard=off disables it", !g.deny);
@@ -305,6 +404,48 @@ try {
   check("hook: commit adding a violation is refused (nested folder tasks.md)", c.status !== 0 && /#T2 — missing/.test(c.stderr), c.stderr);
   gi("reset", "-q"); writeFileSync(join(intent, "notes.md"), "x"); gi("add", "notes.md"); c = gi("commit", "-m", "unrelated");
   check("hook: unrelated commit passes while a bad file is unstaged", c.status === 0, c.stderr);
+  // --- bulk-loss rule in the pre-commit hook (--staged): the staged tasks.md vs its HEAD version
+  {
+    mkdirSync(join(intent, "appb")); mkdirSync(join(intent, "appc"));
+    const ib = join(intent, "appb", "tasks.md"), ic = join(intent, "appc", "tasks.md");
+    const commitB = (body, msg, file = ib, dir = "appb") => { writeFileSync(file, body); gi("add", dir); return gi("commit", "-m", msg); };
+    const staged = (...a) => node([CHECK, "--staged", "--repo", intent, "--today", TODAY, ...a]);
+    c = commitB(text(incident), "new big ledger");
+    check("hook: a brand-new tasks.md of 330 tasks passes", c.status === 0, c.stderr);
+    c = commitB(text(incidentAfter), "rewrite");
+    check("hook REGRESSION (incident shape): the commit cutting 330 tasks to 13 is refused", c.status !== 0 && new RegExp(`appb/tasks.md loses ${incidentOpenLost} open tasks`).test(c.stderr) && /317 of its 330 task entries/.test(c.stderr) && listed(c.stderr).length === 20 && /task\.mjs done <ID>/.test(c.stderr) && /no override flag/.test(c.stderr), c.stderr.slice(0, 500));
+    let s = staged("--warn");
+    check("hook: --warn does not relax a bulk loss", s.status === 1 && /bulk-loss rule/.test(s.stderr), s.stderr.slice(0, 200));
+    s = staged("--json");
+    const sj = JSON.parse(s.stdout);
+    check("hook: --json reports the loss", s.status === 1 && sj.ok === false && /bulk loss of open tasks/.test(sj.files[0].loss) && sj.files[0].violations.length === 0, s.stdout.slice(0, 200));
+    const openB = incident.filter((x) => x.open).map((x) => x.id);
+    writeFileSync(ib, text(without(incident, (x) => openB.slice(0, 4).includes(x.id)))); gi("add", "appb");
+    s = staged();
+    check("hook: 4 lost open tasks fail", s.status === 1 && /loses 4 open tasks/.test(s.stderr), s.stderr.slice(0, 200));
+    const minus3 = without(incident, (x) => openB.slice(0, 3).includes(x.id));
+    writeFileSync(ib, text(minus3)); gi("add", "appb");
+    s = staged();
+    check("hook: exactly 3 lost open tasks pass with a warning line", s.status === 0 && /ledger bulk-loss rule: warning: appb\/tasks.md loses 3 open task/.test(s.stderr), s.stderr.slice(0, 300));
+    c = gi("commit", "-m", "three gone");
+    check("hook: that commit goes through", c.status === 0, c.stderr);
+    const closing = minus3.map((x) => (x.open && x.id % 2 ? { ...x, open: false, text: L(x.id, { status: x.id % 4 === 1 ? "done" : "cancelled", evidence: "none", why: "fixture" }, x.id % 4 === 1 ? "x" : " ") } : x));
+    c = commitB(text(closing), "close and cancel many");
+    check("hook: closing and cancelling dozens of tasks in one commit passes", c.status === 0 && !/bulk-loss/.test(c.stderr), c.stderr.slice(0, 300));
+    const sweptB = without(closing, (x) => !x.open);
+    c = commitB(text(sweptB), "sweep");
+    check("hook: the sweep of every closed and cancelled entry (most of the file) passes", sweptB.length * 2 < closing.length && c.status === 0 && !/bulk-loss/.test(c.stderr), c.stderr.slice(0, 300));
+    c = commitB(`# Tasks\n\n## Next\n\n${sweptB.slice(20).map((x) => x.text).join("")}## Later\n\n${sweptB.slice(0, 20).map((x) => x.text).join("")}`, "reshuffle");
+    check("hook: a heading-only reshuffle passes", c.status === 0 && !/bulk-loss/.test(c.stderr), c.stderr.slice(0, 300));
+    const mostly = blocks(40, (i) => i <= 2);
+    c = commitB(text(mostly), "mostly closed", ic, "appc");
+    c = commitB(ledger(L(40, { status: "done" }, "x")), "wholesale", ic, "appc");
+    check("hook: a wholesale rewrite is refused (39 of 40 entries, 2 of them open)", c.status !== 0 && /loses 39 of its 40 task entries/.test(c.stderr), c.stderr.slice(0, 300));
+    writeFileSync(ic, text(mostly)); gi("add", "appc");
+    gi("mv", "appc/tasks.md", "appc/moved-tasks.md"); mkdirSync(join(intent, "appd")); gi("mv", "appb/tasks.md", "appd/tasks.md");
+    c = gi("commit", "-m", "renames");
+    check("hook: a renamed tasks.md is not checked", c.status === 0, c.stderr.slice(0, 300));
+  }
   const bad2 = ledger(L(1, { planned: "2026-12-10" }), L(5, {}));
   writeFileSync(ia, bad2); gi("add", "."); gi("config", "--unset", "core.hooksPath");
   check("installer --check detects a reset hooksPath", !install(intent, { check: true }).ok);

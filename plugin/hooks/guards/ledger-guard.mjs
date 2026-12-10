@@ -6,11 +6,12 @@
 // the session is pointed at task.mjs (which validates) or the Edit tool. `node task.mjs ...` itself is not a write
 // target in the command line, so it passes. Close rule (text level only): an edit that flips an open task to done without
 // `landed: <sha>` (or `evidence: none` + `why:`) on that task is refused with the message task.mjs prints; git ancestry is
-// checked only by task.mjs, and tasks already closed are never re-checked. Mode: maple.config.json hooks.ledgerGuard off | warn | deny (default deny).
+// checked only by task.mjs, and tasks already closed are never re-checked. Bulk-loss rule: a Write/Edit/MultiEdit whose result makes more
+// than 3 open tasks vanish from the ledger (or guts it) is denied, in warn mode too (no override); 1-3 lost open tasks pass with a warning. Mode: maple.config.json hooks.ledgerGuard off | warn | deny (default deny).
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import process from "node:process";
-import { EXAMPLE, formatViolations, newViolations } from "../../scripts/docs/check-ledger.mjs";
+import { EXAMPLE, bulkLoss, formatViolations, newViolations } from "../../scripts/docs/check-ledger.mjs";
 import { closeRefusal, newCloseProblems } from "../../scripts/docs/lib/close-evidence.mjs";
 import { intentLedgerPath } from "../../scripts/docs/lib/intent.mjs";
 import { isAbsPath, normPath } from "./shell.mjs";
@@ -69,10 +70,12 @@ export function check(ctx) {
     const after = resulting(ctx, file);
     if (after === null) return undefined;
     const before = existsSync(file) ? readFileSync(file, "utf8") : "";
+    const loss = bulkLoss(existsSync(file) ? before : null, after, "this write");
+    if (loss.error) return { deny: `Ledger write blocked: ${loss.error}` }; // never downgraded by warn mode
     const added = newViolations(before, after, process.env.MAPLE_TODAY || undefined);
     const closes = newCloseProblems(before, after);
     const closeText = closes.map((c) => closeRefusal(c.id, c.problem)).join("\n");
-    if (!added.length) return closes.length ? verdict(`Ledger write blocked: ${closeText}\nOr put the field in the same edit.`) : undefined;
+    if (!added.length) return closes.length ? verdict(`Ledger write blocked: ${closeText}\nOr put the field in the same edit.`) : loss.warning ? { warn: `Ledger bulk-loss rule: ${loss.warning}` } : undefined;
     return verdict(`Ledger write blocked (flow rule D096, owner-session rule D098): this edit adds ${added.length} violation(s) to the tasks ledger:\n${formatViolations(added)}\n${EXAMPLE}. Fix the text of the edit, or use \`node plugin/scripts/docs/task.mjs set|add\`.${closes.length ? `\n${closeText}` : ""}`);
   }
   if (ctx.tool !== "Bash" && ctx.tool !== "PowerShell") return undefined;

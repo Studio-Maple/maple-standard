@@ -5,6 +5,8 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+- **No bulk loss of open tasks.** One change to a `tasks.md` may not make more than 3 open tasks vanish (absent as open, closed or cancelled), nor drop more than half of its entries (20 or more) with an open one among them. Refused at all three points with one shared function (`bulkLoss` in `check-ledger.mjs`): the pre-commit hook (`--staged`, HEAD vs staged), `ledger-guard` (Write/Edit/MultiEdit, disk vs resulting content) and `task.mjs` writes. The message lists the count, the first 20 ids and the fix. 1-3 lost open tasks pass with a warning; closing, cancelling and sweeping closed entries are never a loss; a new file, a rename and a file under 4 tasks are not checked. No override flag, and `--warn` / `hooks.ledgerGuard: warn` do not relax it. Tests in `check-ledger.test.mjs` (incl. a regression for a 330-task ledger cut to 13). **Re-run `install-ledger-hook.mjs <repo>` in each intent repo**: the hook runs its own copy of the checker and does not get the rule until then (`--check` reports the stale copy). `docs/ledger-flow.md`.
+
 ## [0.41.1] - 2026-12-10
 
 Plugin v0.41.1: agents cannot read session inbox keys or write session message pipes.

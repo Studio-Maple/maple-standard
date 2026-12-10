@@ -7,6 +7,10 @@
  * The owner-session rule (D098) lives here too: every open task carries `by: <session name>`, the name of its responsible
  * owner session. Never a person or a placeholder (`by: owner`, `by: me`).
  *
+ * The bulk-loss rule lives here too: one change may not make more than 3 OPEN tasks vanish from a tasks.md (present neither
+ * open, closed nor cancelled afterwards), nor drop more than half of its entries (20 or more) with an open one among them.
+ * Closed and cancelled entries may leave freely (the sweep). No override: a bulk cleanup closes or cancels the tasks first.
+ *
  * Self-contained on purpose (node builtins only): the pre-commit hook installer copies this one file into the repo's
  * maple-hooks dir, and task.mjs / the PreToolUse guard import the same functions, so there is one definition of the rule.
  *
@@ -14,7 +18,8 @@
  *     --warn      print only, exit 0 (backfill period)
  *     --json      machine-readable result
  *     --today D   override today's date (tests)
- *   node check-ledger.mjs --staged [--repo <dir>]          pre-commit: every staged tasks.md vs its HEAD version; fails only on NEW violations
+ *   node check-ledger.mjs --staged [--repo <dir>]          pre-commit: every staged tasks.md vs its HEAD version; fails only on NEW violations,
+ *                                                          and on a bulk loss of open tasks (which --warn does not relax)
  *   --help, -h   print usage, exit 0. An unknown flag: usage, exit 2. Never read as a file path; nothing is read or written.
  */
 import { execFileSync } from "node:child_process";
@@ -145,19 +150,62 @@ export function newViolations(before, after, today = todayLocal()) {
 
 export const formatViolations = (list) => list.map((v) => `${v.id} — ${v.problem}`).join("\n");
 
+// --- Bulk-loss rule: open tasks may not vanish in bulk. One pure definition, used by --staged, the PreToolUse guard and task.mjs.
+export const LOSS_MAX_OPEN = 3, LOSS_MIN_TASKS = 4, LOSS_WHOLESALE_MIN = 20, LOSS_LIST_MAX = 20;
+const ENTRY = /^- \[([ xX])\] \*\*#T(\d+)(?!\d)/; // looser than taskLine on purpose: a mangled title still counts as "present"
+const NOT_OPEN = new Set(["done", "cancelled", "archived"]);
+export const LOSS_FIX = "Fix: restore them, or close or cancel each one with task.mjs (`task.mjs done <ID> --landed <sha>`, `task.mjs done <ID> --no-evidence --why \"<reason>\"`, `task.mjs set <ID> status=cancelled`); closed and cancelled entries may be removed in a later change. There is no override flag: a real bulk cleanup is done by closing or cancelling the tasks, which is recorded.";
+
+/** Every task entry of a ledger text: Map of id -> true when the task is OPEN (unchecked box, status not done/cancelled/archived). */
+export function taskStates(text) {
+  const src = text ?? "", parsed = new Map(tasksIn(src).map((t) => [t.line, t])), out = new Map();
+  src.split(/\r?\n/).forEach((line, i) => {
+    const m = ENTRY.exec(line);
+    if (!m) return;
+    const open = m[1] === " " && !NOT_OPEN.has(String(parsed.get(i)?.fields.status || "open").toLowerCase());
+    out.set(`#T${m[2]}`, out.get(`#T${m[2]}`) || open);
+  });
+  return out;
+}
+
+/**
+ * Compare two versions of one ledger. `before` null/empty (a new file) or with fewer than 4 tasks is not checked.
+ * @returns {{ checked:boolean, total:number, lost:number, lostOpen:string[], wholesale:boolean, error:string|null, warning:string|null }}
+ *   lostOpen: ids open in `before` and absent from `after` in any state. wholesale: more than half of all entries gone, at least 20,
+ *   an open one among them (a sweep of closed and cancelled entries only is never a loss, whatever its size).
+ */
+export function bulkLoss(before, after, label = "the tasks ledger") {
+  const was = taskStates(before), now = taskStates(after);
+  const res = { checked: was.size >= LOSS_MIN_TASKS, total: was.size, lost: 0, lostOpen: [], wholesale: false, error: null, warning: null };
+  if (!res.checked) return res;
+  const gone = [...was.keys()].filter((id) => !now.has(id));
+  res.lost = gone.length;
+  res.lostOpen = gone.filter((id) => was.get(id));
+  res.wholesale = res.lostOpen.length > 0 && gone.length >= LOSS_WHOLESALE_MIN && gone.length * 2 > was.size;
+  const n = res.lostOpen.length;
+  if (!n) return res;
+  const list = `${res.lostOpen.slice(0, LOSS_LIST_MAX).join(", ")}${n > LOSS_LIST_MAX ? ` ... and ${n - LOSS_LIST_MAX} more` : ""}`;
+  if (n > LOSS_MAX_OPEN || res.wholesale) {
+    const what = n > LOSS_MAX_OPEN ? `loses ${n} open tasks (at most ${LOSS_MAX_OPEN} may leave in one change)${res.wholesale ? `, and ${gone.length} of its ${was.size} task entries in all` : ""}` : `loses ${gone.length} of its ${was.size} task entries (more than half), ${n} of them open`;
+    res.error = `bulk loss of open tasks: ${label} ${what}. They are not closed or cancelled, they are gone: ${list}\n${LOSS_FIX}`;
+  } else res.warning = `warning: ${label} loses ${n} open task(s) that are not closed or cancelled (${list}). Allowed (the limit is ${LOSS_MAX_OPEN} per change); restore them if this was not meant.`;
+  return res;
+}
+
 function git(args, cwd) { return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }); }
 
-/** Pre-commit: compare each staged tasks.md with HEAD. @returns {{ file:string, violations: object[] }[]} */
+/** Pre-commit: compare each staged tasks.md with HEAD. A new or renamed file (no HEAD version at its path) is not checked for bulk loss. @returns {{ file:string, violations: object[], loss?: string, warning?: string }[]} */
 export function checkStaged(repo, today = todayLocal()) {
   const top = git(["rev-parse", "--show-toplevel"], repo).trim();
   const files = git(["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"], top).split("\0").filter((f) => f && basename(f).toLowerCase() === "tasks.md");
   const out = [];
   for (const f of files) {
     const after = git(["show", `:${f}`], top);
-    let before = "";
+    let before = null;
     try { before = git(["show", `HEAD:${f}`], top); } catch { /* new file: everything is new */ }
-    const v = newViolations(before, after, today);
-    if (v.length) out.push({ file: f, violations: v });
+    const v = newViolations(before ?? "", after, today);
+    const loss = bulkLoss(before, after, f);
+    if (v.length || loss.error || loss.warning) out.push({ file: f, violations: v, ...(loss.error ? { loss: loss.error } : {}), ...(loss.warning ? { warning: loss.warning } : {}) });
   }
   return out;
 }
@@ -185,10 +233,13 @@ ${USAGE}`); return 2; }
     else files.push(a);
   }
   if (staged) {
-    const bad = checkStaged(repo, today);
-    if (json) console.log(JSON.stringify({ ok: bad.length === 0, files: bad }, null, 2));
-    else for (const b of bad) console.error(`ledger flow rule (D096, D098): ${b.file} adds violations:\n${formatViolations(b.violations).replace(/^/gm, "  ")}\n  ${EXAMPLE}`);
-    return bad.length && !warn ? 1 : 0;
+    const all = checkStaged(repo, today), bad = all.filter((b) => b.violations.length), lossy = all.filter((b) => b.loss);
+    if (json) console.log(JSON.stringify({ ok: bad.length === 0 && lossy.length === 0, files: all }, null, 2));
+    else {
+      for (const b of bad) console.error(`ledger flow rule (D096, D098): ${b.file} adds violations:\n${formatViolations(b.violations).replace(/^/gm, "  ")}\n  ${EXAMPLE}`);
+      for (const b of all) if (b.loss || b.warning) console.error(`ledger bulk-loss rule: ${b.loss || b.warning}`);
+    }
+    return lossy.length || (bad.length && !warn) ? 1 : 0; // --warn is the flow rule's backfill switch; it never relaxes a bulk loss
   }
   if (!files.length) { console.error(USAGE); return 2; }
   const result = files.map((f) => ({ file: f, ...checkText(readFileSync(resolve(f), "utf8"), today) }));

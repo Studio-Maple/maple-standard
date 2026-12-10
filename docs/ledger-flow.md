@@ -1,11 +1,11 @@
 ---
 type: guide
 title: Ledger flow rule (planned date, owner session, waits-on trigger)
-description: every open task carries a planned date, the owner session that is responsible for it (by:) and, when it waits, a machine-readable trigger (depends or waits); where the rule is enforced (task.mjs, the PreToolUse ledger guard, the intent-repo pre-commit hook) and what it cannot catch.
+description: every open task carries a planned date, the owner session that is responsible for it (by:) and, when it waits, a machine-readable trigger (depends or waits); open tasks may not vanish in bulk; where the rule is enforced (task.mjs, the PreToolUse ledger guard, the intent-repo pre-commit hook) and what it cannot catch.
 tags: [ledger, tasks, hooks, enforcement]
-timestamp: 2026-12-09
+timestamp: 2026-12-10
 audience: agents and the owner writing or backfilling tasks.md
-authoritative_for: [the ledger flow rule syntax, the validator, its three enforcement points]
+authoritative_for: [the ledger flow rule syntax, the validator, its three enforcement points, the bulk-loss rule for open tasks]
 code: [plugin/scripts/docs/check-ledger.mjs, plugin/scripts/docs/task.mjs, plugin/scripts/docs/install-ledger-hook.mjs, plugin/hooks/guards/ledger-guard.mjs, plugin/scripts/docs/lib/intent.mjs, plugin/scripts/docs/check-ledger.test.mjs, plugin/scripts/docs/check-ledger-owner-wait.test.mjs, plugin/scripts/docs/lib/task-blocks.mjs, plugin/scripts/docs/lib/close-evidence.mjs, plugin/scripts/docs/close-evidence.test.mjs]
 ---
 # Ledger flow rule
@@ -83,6 +83,28 @@ node plugin/scripts/docs/task.mjs set T5 status=done landed=<sha>              #
 - Only NEW closes are checked. A task already `done` (or a checked box) is never re-validated, and `check-ledger` does not error on old closed entries. `cancelled` needs no evidence.
 - `ledger-guard` has the text-level half: an Edit/Write that flips an open task to done (status or box) without `landed:` carrying a sha, or `evidence: none` + `why:`, on that task is denied with the same message. It does not run git.
 
+## No bulk loss of open tasks
+
+One change to a `tasks.md` may not make open tasks disappear in bulk. Enforced in code at the same three points as the rules above, with one shared function (`bulkLoss` in `check-ledger.mjs`).
+
+- **Lost open task**: an id that is open in the old version (`- [ ] **#T###`, status not `done`/`cancelled`/`archived`) and is absent from the new version, in any state. A task that is still there as closed `[x]` or cancelled is not lost.
+- **More than 3 lost open tasks in one file: refused.** The message gives the count, the first 20 ids and the fix: restore them, or close or cancel each one with `task.mjs` (`done <ID> --landed <sha>`, `done <ID> --no-evidence --why "<reason>"`, `set <ID> status=cancelled`).
+- **1 to 3 lost open tasks: allowed, with a warning line** naming the ids.
+- **Wholesale rewrite: refused.** The new version drops more than half of all task entries, at least 20, and at least one of the dropped entries was open.
+- **Never a loss:** closing or cancelling tasks (any number); removing closed and cancelled entries (the sweep, any size); moving entries, changing headings, retitling; adding tasks.
+- **Not checked:** a brand-new file, a renamed file (no old version at that path), a file whose old version has fewer than 4 tasks.
+- **No override flag.** A real bulk cleanup is done by closing or cancelling the tasks, which is recorded, and sweeping the closed entries in a later change. `check-ledger.mjs --warn` and `hooks.ledgerGuard: warn` do not relax it (`hooks.ledgerGuard: off` turns the whole guard off).
+
+| point | old version | new version |
+|---|---|---|
+| pre-commit (`check-ledger.mjs --staged`) | `HEAD:<path>` | the staged file |
+| `ledger-guard` (Write / Edit / MultiEdit) | the file on disk | the content the call would produce |
+| `task.mjs` (every write of `set` / `done` / `title`) | the file on disk | the text it is about to write |
+
+`task.mjs` never removes an entry, so its check only fires on a bug. Deleting a `tasks.md` outright is not covered by this rule.
+
+**Installed hooks need a re-run.** The pre-commit hook runs its own copy of `check-ledger.mjs`. After a plugin update that changes the checker, run `node plugin/scripts/docs/install-ledger-hook.mjs <repo>` once in each intent repo; `--check` exits 1 while the copy is out of date. Nothing refreshes the copy automatically.
+
 ## Use
 
 ```
@@ -106,7 +128,8 @@ node plugin/scripts/docs/check-ledger.mjs docs/tasks.md [--warn] [--json]   # `#
 3. **Intent-repo pre-commit**: `node plugin/scripts/docs/install-ledger-hook.mjs <repo> [...]` installs a fail-closed
    hook (absolute `core.hooksPath` in the git common dir, like `prepush/install-hooks.mjs`) with its own copy of the
    checker. Every staged `tasks.md` at any depth (one folder per app in MapleIntent) is compared with its HEAD version and
-   the commit is refused when it adds a violation. `--check` verifies it; re-run to heal a reset `core.hooksPath`.
+   the commit is refused when it adds a violation or loses open tasks in bulk. `--check` verifies it; re-run to heal a reset `core.hooksPath`
+   or a checker copy that a plugin update left out of date.
    Flags are parsed strictly: `--help`/`-h` prints usage and writes nothing; an unknown flag or a non-directory argument exits 2
    and writes nothing. The installer never overwrites a foreign hook: a `maple-hooks/pre-commit` without its marker line (for
    example the fail-closed stub from `install-hooks.mjs`) is moved to `pre-commit.prev` and run first by the ledger stub (its

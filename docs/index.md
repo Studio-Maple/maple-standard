@@ -32,7 +32,7 @@ is untouched by the generator.
 - [[drive]] — one tested CLI that opens a named feature in the running app, saves an accessibility snapshot and proof.png, and prints a JSON result the board attaches; features come from docs/feature-map.md, which grows as features are touched.
 - [[gaps]] — things the owner flagged as missing or wrong. Check at session start.
 - [[heartbeat]] — opt-in beta that lets a long-running PM or lead session report that it is alive to a MapleLens heartbeat monitor from a hook, so the owner is paged when the beats stop, even while the MapleWork desk is asleep.
-- [[ledger-flow]] — every open task carries a planned date, the owner session that is responsible for it (by:) and, when it waits, a machine-readable trigger (depends or waits); where the rule is enforced (task.mjs, the PreToolUse ledger guard, the intent-repo pre-commit hook) and what it cannot catch.
+- [[ledger-flow]] — every open task carries a planned date, the owner session that is responsible for it (by:) and, when it waits, a machine-readable trigger (depends or waits); open tasks may not vanish in bulk; where the rule is enforced (task.mjs, the PreToolUse ledger guard, the intent-repo pre-commit hook) and what it cannot catch.
 - [[log]] — append-only session history (`S###`, 1-2 sentences each).
 - [[loop-pack]] — the dev-burner overnight loop pack, four autonomous loops, the orchestrator, morning review.
 - [[maplelens]] — MapleLens error tracker: shared core vs. per-instance config, deploy runbook, the MCP contract `/sweep-errors` reads.

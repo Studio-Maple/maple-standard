@@ -240,7 +240,8 @@
       "authoritative_for": [
         "the ledger flow rule syntax",
         "the validator",
-        "its three enforcement points"
+        "its three enforcement points",
+        "the bulk-loss rule for open tasks"
       ],
       "anchor_type": "code",
       "anchor_paths": [

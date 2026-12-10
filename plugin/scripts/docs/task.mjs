@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Task-ledger CLI. The MapleLens desk, not this CLI, commits ledger edits. */
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,7 @@ import { allocateAndInsert } from "./next-task-id.mjs";
 import { setTaskFields } from "../agent-wt/task-fields.mjs";
 import { intentLedgerPath, resolvePmSession } from "./lib/intent.mjs";
 import { askLines, setTaskBlock } from "./lib/task-blocks.mjs";
-import { EXAMPLE, isClosed, problemsOf, tasksIn } from "./check-ledger.mjs";
+import { EXAMPLE, bulkLoss, isClosed, problemsOf, tasksIn } from "./check-ledger.mjs";
 import { SHA_RE, ancestorOfTarget, closeRefusal, codeRepoOf, evidenceNone, evidenceProblem, isDone, landedSha } from "./lib/close-evidence.mjs";
 
 const STATUSES = new Set(["open", "in progress", "blocked", "review", "done", "failed", "cancelled"]);
@@ -139,7 +139,17 @@ function enforceClose(root, ref, fields, { unchecked = false } = {}) {
   if (!res.ok) fail(closeRefusal(ref, res.why));
   return "";
 }
-function write(file, text) { writeFileSync(file, text, "utf8"); }
+/**
+ * Every ledger write of this CLI passes the bulk-loss rule (check-ledger.mjs): the new text may not make more than 3 open tasks
+ * vanish from the file on disk. done / cancel / set / title never remove an entry, so this only fires on a bug or a bad caller.
+ */
+export function writeLedger(file, text) {
+  const loss = bulkLoss(existsSync(file) ? readFileSync(file, "utf8") : null, text, file);
+  if (loss.error) fail(`refused (ledger bulk-loss rule), nothing written: ${loss.error}`);
+  if (loss.warning) process.stderr.write(`ledger bulk-loss rule: ${loss.warning}\n`);
+  writeFileSync(file, text, "utf8");
+}
+const write = writeLedger;
 /**
  * Make sure the `## Inbox` heading exists. A ledger without one gets it right before the first `##` section (so after the
  * `# Title` and any intro text); with no `##` at all, right after the title; with no title, at the very top. Front matter
