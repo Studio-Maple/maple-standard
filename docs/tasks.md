@@ -15,7 +15,7 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
-- [ ] **#T51 — Gate: watchdog on a silent step.** A consuming project's land hung 44 minutes in one shell test while holding the machine lock. A gate step with no output for a configurable time (default 10 minutes) is killed with its process tree, the run fails naming the step and its last lines, and the lock is released. Tests with a step that sleeps silently and one that keeps printing.
+- [ ] **#T51 — Gate: watchdog on a silent step.** A consuming project's land hung 44 minutes in one shell test while holding the machine lock. A gate step with no output for a configurable time (default 10 minutes) is killed with its process tree, the run fails naming the step and its last lines, and the lock is released. A lock holder also has a maximum hold time (default 60 minutes): past it the holder is killed and the slot freed. Tests for each.
   planned: 2026-12-14
   by: plugin CEO
 
