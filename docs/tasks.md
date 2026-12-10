@@ -38,9 +38,11 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
   by: plugin CEO
   why: The owner confirmed directly on 2026-12-10 (D105): build it now, migrations first, harden after.
 
-- [ ] **#T33 — Pre-deploy blockers --live: cheap security-header check before ZAP.** The blockers-first phase (v0.39.0) does not catch a missing security header on the live site (e.g. HSTS): that finding comes from ZAP's passive rules inside the one long ZAP run. Add a seconds-long header check to the live blockers (same rule ids and exception handling as the ZAP finding, so an allowlisted exception still applies) so the run stops before ZAP starts. Tests with a fake server.
+- [x] **#T33 — Pre-deploy blockers --live: cheap security-header check before ZAP.** The blockers-first phase (v0.39.0) does not catch a missing security header on the live site (e.g. HSTS): that finding comes from ZAP's passive rules inside the one long ZAP run. Add a seconds-long header check to the live blockers (same rule ids and exception handling as the ZAP finding, so an allowlisted exception still applies) so the run stops before ZAP starts. Tests with a fake server.
   planned: 2026-12-12
   by: plugin CEO
+  landed: dfe8494dbc
+  status: done
 
 - [x] **#T32 — Pre-deploy runner: cheap blockers first, fail fast.** Two production deploys of a consuming project were lost at the end of a long run to findings a 2-minute scan shows (live header scan; gitleaks full-history). Reorder plugin/scripts/predeploy/run.mjs so the cheap blocking scanners (secret history over all refs, live scan when --live) run first and a finding stops the run before the long scanners start. Add a preflight-only mode a project can run before its heavy tier. Tests for order and early stop.
   planned: 2026-12-11
