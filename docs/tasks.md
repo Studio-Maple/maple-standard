@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T58 — Owner wait needs options or steps.** Owner: no waiting on him without an action item or a guide. /ticket wait --owner, task.mjs waits=owner and the ledger pre-commit refuse an owner wait that carries neither an ask with 2 to 4 options nor steps. No skip flag. The pre-commit checks new and changed entries only. Built together with #T55. Negative tests: bare prose question, one option, five options, empty steps.
+  planned: 2026-12-14
+  by: plugin CEO
+
 - [ ] **#T57 — Ledger: title lint, duplicate refusal, parent tasks.** Owner: the board is unreadable. Enforced in task.mjs add/set and the ledger pre-commit, for new and changed entries only. (1) Title is a short label, 8 to 60 chars, no ids, SHAs, paths or code names; refusal suggests a short form. (2) add refuses a near match of an open task and names it; exits are --parent or --not-dup with a reason. (3) parent field; a parent closes only when its children are closed. (4) A read-only report per ledger of long titles and duplicate clusters. Negative tests for each.
   planned: 2026-12-15
   by: plugin CEO
