@@ -560,6 +560,29 @@
       ]
     },
     {
+      "path": "docs/telegram-approvals.md",
+      "title": "Owner approvals by a Telegram button",
+      "topic": "root",
+      "audience": "the owner setting it up, and any agent that needs a production-migration approval",
+      "authoritative_for": [
+        "the Telegram approval flow",
+        "its state under maple/approvals/",
+        "its hook rules and its owner setup"
+      ],
+      "anchor_type": "code",
+      "anchor_paths": [
+        "plugin/scripts/approvals/lib.mjs",
+        "plugin/scripts/approvals/request.mjs",
+        "plugin/scripts/approvals/bot.mjs",
+        "plugin/scripts/approvals/pair.mjs",
+        "plugin/hooks/guards/prod-migration-guard.mjs",
+        "plugin/scripts/predeploy/migration-approval.mjs",
+        "plugin/scripts/hooks/telegram-approvals.test.mjs",
+        "plugin/scripts/hooks/fixtures/telegram-approvals.json"
+      ],
+      "related": []
+    },
+    {
       "path": "docs/telegram-bridges.md",
       "title": "Telegram bridges (bridge kit)",
       "topic": "root",

@@ -5,6 +5,8 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+- **Owner approvals by a Telegram button, first version (#T34).** An agent files a production-migration approval request (`plugin/scripts/approvals/request.mjs request --project-ref <ref> --versions v1,v2`); the owner-started approver process (`approvals/bot.mjs`, token only through `maple-secret`) posts it to the paired approvers with Approve / Reject buttons and, on a tap by a paired Telegram id, writes the same approval the terminal command writes, with `issuedBy: "telegram:<label>"`, from the content it posted. `approvals/pair.mjs` pairs approvers interactively (6-digit code, typed `yes`). The approval validator accepts `owner-cli` or `telegram:<label>` and nothing else; what counts as approved is unchanged. `prod-migration-guard` denies agent calls that run the two owner scripts, write under `maple/approvals/`, or set `MAPLE_APPROVAL_BOT_TOKEN` / name an approval-bot-token credential; its deny message names the request command when approvers are paired. Tests: `plugin/scripts/hooks/telegram-approvals.test.mjs`, `fixtures/telegram-approvals.json`. Setup and limits: `docs/telegram-approvals.md`.
+
 ## [0.40.1] - 2026-12-10
 
 Plugin v0.40.1: shell writes to the gate's exception files ask first, and the emergency override is closed to agents.
