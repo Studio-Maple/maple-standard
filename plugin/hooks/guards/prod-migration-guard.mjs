@@ -26,10 +26,10 @@ import { approveCommand, gitCommonDir, localMigrationVersions, readApproval } fr
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const APPROVE_SCRIPT = join(HERE, "..", "..", "scripts", "predeploy", "approve-prod-migration.mjs");
 
-const RUNNERS = new Set(["npx", "pnpm", "pnpx", "bunx", "bun", "yarn", "npm", "corepack", "node", "deno", "volta", "mise"]);
+export const RUNNERS = new Set(["npx", "pnpm", "pnpx", "bunx", "bun", "yarn", "npm", "corepack", "node", "deno", "volta", "mise"]);
 const PKG_RUNNERS = new Set(["npm", "pnpm", "yarn", "bun"]);
-const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd"]);
-const SHELL_CMD_FLAGS = /^(-c|-command|-encodedcommand|\/c|-lc|-ec)$/i;
+export const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd"]);
+export const SHELL_CMD_FLAGS = /^(-c|-command|-encodedcommand|\/c|-lc|-ec)$/i;
 const VALUE_FLAGS = new Set([
   "--workdir", "--profile", "-o", "--output", "--dns-resolver", "--network-id", "--agent",
   "--db-url", "--project-ref", "-p", "--password", "--status", "--last", "--version", "-s", "--schema",
@@ -40,21 +40,28 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1", "host.doc
 const READERS = new Set([
   "cat", "ls", "dir", "type", "head", "tail", "grep", "egrep", "rg", "get-content", "select-string", "gc", "sls", "wc", "findstr",
   "stat", "test", "[", "file", "less", "more", "diff", "get-childitem", "gci", "test-path", "get-item",
+  "jq", "nl", "tac", "cut", "cmp", "sha256sum", "sha1sum", "md5sum", "shasum", "get-filehash", "join-path", "resolve-path", "split-path", "get-itemproperty",
 ]);
-const GIT_NONWRITE = new Set(["add", "diff", "log", "show", "status", "blame", "ls-files", "restore", "checkout", "stash", "commit", "grep", "check-ignore", "rev-parse"]);
+export const GIT_NONWRITE =new Set(["add", "diff", "log", "show", "status", "blame", "ls-files", "restore", "checkout", "stash", "commit", "grep", "check-ignore", "rev-parse"]);
 const APPROVAL_RE = /prod-migration-(approval|\*|\?|\[)|maple[\\/]prod-/i;
 const SCRIPT_RE = /approve-prod-migration/i;
 const SCRIPT_WRAPPER_RE = /^(db-push|apply-migrations)(\.(sh|bash|ps1))?$/i;
 
-const baseOf = (t) => String(t).replace(/\\/g, "/").split("/").pop().replace(/\.(exe|cmd|bat|ps1)$/i, "").toLowerCase();
+export const baseOf = (t) => String(t).replace(/\\/g, "/").split("/").pop().replace(/\.(exe|cmd|bat|ps1)$/i, "").toLowerCase();
 
 // ---------------------------------------------------------------------------------------------- protection
 
-function readOnly(seg) {
-  if (seg.words.some((w) => w.redir)) return false;
+/** A verb that only reads its arguments (an output redirect is judged separately). `gitSubs` = the git subcommands that count as reading; callers whose files live in the working tree pass a narrower set. */
+export function isReader(seg, gitSubs = GIT_NONWRITE) {
   if (READERS.has(seg.verb)) return true;
   const g = gitInfo(seg);
-  return Boolean(g && GIT_NONWRITE.has(g.sub));
+  return Boolean(g && gitSubs.has(g.sub));
+}
+
+/** Reads only: a reader with no output redirect (`>`, `>>`, `2>`; an input redirect `<` is a read). */
+export function readOnly(seg) {
+  if (seg.words.some((w) => w.redir === ">")) return false;
+  return isReader(seg);
 }
 
 /** Tool call touching the approval file or running the issuing script. @returns deny message or undefined */
@@ -144,7 +151,7 @@ export function supabaseCalls(segments, shell = "bash", depth = 0, cwd = process
 }
 
 /** `npm|pnpm|yarn|bun [run|run-script] <name> [-- extra]` -> the package.json script body it runs (nearest package.json). */
-function packageScript(seg, cwd) {
+export function packageScript(seg, cwd) {
   const a = seg.args.map((w) => w.text);
   let i = a.findIndex((t) => !t.startsWith("-"));
   if (i < 0) return null;

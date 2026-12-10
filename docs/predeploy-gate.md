@@ -226,7 +226,7 @@ bound to the sha, a hash of the `predeploy` config and a hash of the allowlist (
 `deploy-guard` (inside the PreToolUse dispatcher; Bash, PowerShell, Write, Edit) blocks any
 command matching `deployGuard.patterns` unless the stamp verifies (sha, TTL,
 config + allowlist hashes, clean tracked tree, no unscanned live deploy), and
-blocks tool writes to the stamp directory itself. Stamps also bind a hash of the decision-backed file. An unparseable
+blocks tool writes to the stamp directory itself. Editing an exception file (allowlist, decisions, image-debt ledger, `maple.config.json`) is an `ask` for the owner, from the Write/Edit tools and from a shell command that writes it (redirect, `tee`, `sed -i`, `cp`/`mv`/`rm` onto it, `Set-Content`, `node -e`, `git rm`, `git checkout <ref> -- file`, also inside `bash -c` / `pwsh -Command`); readers, `git diff|log|show|add|commit` and the gate itself stay silent. Stamps also bind a hash of the decision-backed file. An unparseable
 `maple.config.json` fails closed. Projects also call `verify.mjs` from their
 deploy script's preflight (belt and braces).
 
@@ -241,7 +241,7 @@ config knob to turn it off; a project must configure `ci.tiers.heavy` before it 
 **Emergency override**: default off. `emergency.mjs --reason "..."` needs an
 interactive terminal and the owner typing a phrase naming the sha; grants one
 sha for `maxMinutes`, appended to `emergency.log.jsonl`, warned on every use.
-There is no flag or env var.
+There is no flag or env var. The guard also **denies any tool call that would run `emergency.mjs`** (direct `node`, through `bash -c` / `pwsh -Command`, `eval`, or an npm/pnpm script that runs it); reading it (`cat`, `grep`, `git log`) is allowed. Owner-only: run it yourself in a terminal. This is text matching on the command, a second fence next to the terminal check and typed phrase, not a replacement for them.
 
 ## Remote-only part
 

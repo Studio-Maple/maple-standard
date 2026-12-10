@@ -25,6 +25,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gitInfo, inspectableArgs, isDataOnly, parseShell } from "./shell.mjs";
+import { emergencyHit, emergencyShaped, shellExceptionHit, toTargets } from "./gate-exceptions.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PD = join(HERE, "..", "..", "scripts", "predeploy");
@@ -207,15 +208,34 @@ export function recordsDeploy(hit, pd) {
   return !(hit?.id === "prod-branch-push" && pd?.deployGuard?.prodPushIsDeploy === false);
 }
 
+const EMERGENCY_DENIED = "BLOCKED (predeploy-guard): emergency.mjs is the owner's emergency override (an unscanned deploy). It is owner-only: run it yourself in a terminal; an agent never invokes it.";
+
+/** The exception files (repo-relative, `/` separators) and the owner-approval message each one carries. Same order the Write/Edit path always used. */
+function exceptionFiles(pd) {
+  const norm = (v) => String(v).replace(/\\/g, "/");
+  const allow = (rel) => `Owner approval needed: ${rel} defines the pre-deploy gate's exceptions/configuration. Allowlist entries need a reason, an owner and an expiry — confirm this change is reviewed.`;
+  const list = [];
+  const dec = norm(pd.decisions);
+  list.push({ rel: dec, msg: `Owner approval needed: ${dec} holds PERMANENT decision-backed exceptions. Essentials only — each entry needs an existing D###, a "cannot be fixed" reason and a fresh review date. If it can be fixed, fix it instead.` });
+  if (pd.imageDebt) {
+    const f = norm(pd.imageDebt.file);
+    list.push({ rel: f, msg: `Owner approval needed: ${f} is the dated third-party image debt ledger. Snapshots are written only by \`run.mjs --rebaseline-image-debt\` (a reviewable diff); due dates are never extended, and our own images can never be listed.` });
+  }
+  list.push({ rel: norm(pd.allowlist), msg: allow(norm(pd.allowlist)) }, { rel: "maple.config.json", msg: allow("maple.config.json") });
+  return list;
+}
+
 function stateWriteDenied() {
   return "BLOCKED (predeploy-guard): the gate's state (stamps, deploy ledger, live-scan records, emergency override) is written only by the gate runner.";
 }
 
 export async function check(ctx) {
   const { tool, input } = ctx;
+  const isShell = tool === "Bash" || tool === "PowerShell";
+  // The owner-only emergency override is never run by a tool call, whatever the project config says.
+  if (isShell && ctx.command && emergencyHit(ctx)) return { deny: EMERGENCY_DENIED };
   const { root, cfg, invalid } = ctx.config();
   if (!root) return undefined;
-  const isShell = tool === "Bash" || tool === "PowerShell";
   if (invalid) {
     // maple.config.json exists but does not parse: fail CLOSED on deploy-shaped commands.
     if (isShell && DEPLOY_SHAPED.test(ctx.command) && ctx.segments().some((s) => !READ_ONLY_VERBS.has(s.verb) && !isDataOnly(s) && s.verb !== "git")) {
@@ -233,20 +253,19 @@ export async function check(ctx) {
     const abs = resolve(ctx.cwd, file);
     if (STATE_RE.test(abs) && STATE_WRITE_RE.test(abs)) return { deny: stateWriteDenied() };
     const rel = relative(root, abs).split(sep).join("/");
-    const norm = (v) => String(v).replace(/\\/g, "/");
-    if (rel === norm(pd.decisions)) {
-      return { ask: `Owner approval needed: ${rel} holds PERMANENT decision-backed exceptions. Essentials only — each entry needs an existing D###, a "cannot be fixed" reason and a fresh review date. If it can be fixed, fix it instead.` };
-    }
-    if (pd.imageDebt && rel === norm(pd.imageDebt.file)) {
-      return { ask: `Owner approval needed: ${rel} is the dated third-party image debt ledger. Snapshots are written only by \`run.mjs --rebaseline-image-debt\` (a reviewable diff); due dates are never extended, and our own images can never be listed.` };
-    }
-    if (rel === norm(pd.allowlist) || rel === "maple.config.json") {
-      return { ask: `Owner approval needed: ${rel} defines the pre-deploy gate's exceptions/configuration. Allowlist entries need a reason, an owner and an expiry — confirm this change is reviewed.` };
-    }
-    return undefined;
+    const hit = exceptionFiles(pd).find((t) => t.rel === rel);
+    return hit ? { ask: hit.msg } : undefined;
   }
 
   if (!isShell || !ctx.command) return undefined;
+  // A shell write to an exception file asks (like the Write/Edit tools above) but never short-circuits the deploy checks.
+  const hit = shellExceptionHit(ctx, toTargets(exceptionFiles(pd), root));
+  const res = await shellDeployChecks(ctx, root, cfg, pd);
+  if (!hit || res?.deny) return res;
+  return { ...res, ask: `${hit.msg} A shell command that writes it was detected: exceptions need the owner's eyes before they are written.` };
+}
+
+async function shellDeployChecks(ctx, root, cfg, pd) {
   if (touchesGateState(ctx.command, ctx.shell)) {
     return { deny: "BLOCKED (predeploy-guard): this command touches the gate's state (maple/predeploy, heavy stamps, gate debt, pass stamps). It is written only by the gate runner / the owner's interactive override." };
   }
@@ -291,6 +310,9 @@ export async function check(ctx) {
 export function failClosed(ctx, why) {
   if ((ctx.tool === "Bash" || ctx.tool === "PowerShell") && DEPLOY_SHAPED.test(ctx.command)) {
     return { deny: `BLOCKED (predeploy-guard): ${why} while checking a deploy-shaped command. Failing closed.` };
+  }
+  if ((ctx.tool === "Bash" || ctx.tool === "PowerShell") && emergencyShaped(ctx.command)) {
+    return { deny: `BLOCKED (predeploy-guard): ${why} while checking a command that names the emergency override. Failing closed.` };
   }
   return undefined;
 }
