@@ -4,6 +4,7 @@
 //   cli.mjs T913 | #T913 | 913           bind, or switch to, that board task
 //   cli.mjs new "<title>"                create a task from the title and bind to it
 //   cli.mjs log "<what was done>"        append a progress note to the open ticket
+//   cli.mjs wait "<on what>"             say the session waits on something (a WAITING: log entry; the desk stops idle notices for it)
 //   cli.mjs done                         unbind
 // Options: --session <id> (else env CLAUDE_SESSION_ID), --cwd <dir>. The desk is called through maple-secret (token never seen).
 // After every successful call the binding is cached in <main checkout>/.maple/tickets/<session>.json (what the hooks read).
@@ -15,7 +16,8 @@ import { callDesk, loadTickets, logEvent, readCache, resolveServing, taskRefOf, 
 /** Whole-call cap for this CLI. A session runs it on purpose and can wait: on a busy machine the wrapper's credential read alone takes 10 s+. */
 export const CLI_HARD_MS = 45000;
 export const CREATE_TIMEOUT_MS = 30000; // task create = ledger add + intent commit + push on the desk; 5 s was too short and a retry made duplicates
-const USAGE = 'usage: /ticket [T###] | new "<title>" | log "<what was done>" | done';
+const WAITING_PREFIX = "WAITING: "; // the desk contract: a ticket whose latest log entry starts with this is in a wait state
+const USAGE = 'usage: /ticket [T###] | new "<title>" | log "<what was done>" | wait "<on what>" | done';
 
 /** Returns { code, stdout, stderr }. `deps.call` replaces the desk call (tests). */
 export function main(argv, { env = process.env, now = new Date(), call: rawCall = callDesk } = {}) {
@@ -55,6 +57,7 @@ export function main(argv, { env = process.env, now = new Date(), call: rawCall 
     return out(1, `${r.body?.error ?? r.status}: ${r.body?.message ?? "the desk refused"}${known}`);
   };
   const bound = (t) => `#${String(t.task_ref).replace(/^#/, "")}`;
+  const waitNote = (c) => (c.waiting ? `; waiting on: ${c.waiting.on} (since ${c.waiting.since})` : "");
 
   const [first = "show", ...args] = rest;
   const cmd = first.toLowerCase();
@@ -83,15 +86,15 @@ export function main(argv, { env = process.env, now = new Date(), call: rawCall 
 
   if (cmd === "show") {
     const r = dc("GET", `/v1/tickets/current?session_id=${encodeURIComponent(sessionId)}`, undefined, { timeoutMs: 3000, env });
-    if (r.kind !== "ok") return cache.ticket ? out(0, `ticket (cached, desk unavailable): ${bound(cache.ticket)}`) : asError(r);
+    if (r.kind !== "ok") return cache.ticket ? out(0, `ticket (cached, desk unavailable): ${bound(cache.ticket)}${waitNote(cache)}`) : asError(r);
     const t = r.body?.ticket ?? null;
-    save({ ticket: t, ...(t ? { lastLogAt: t.lastLogAt ?? t.last_log_at ?? cache.lastLogAt } : { writesSinceLog: 0, lastLogAt: null }) });
-    return out(0, t ? `ticket: ${bound(t)} (open since ${t.opened_at}); ${cache.writesSinceLog} change(s) since the last log` : 'no ticket: bind one with /ticket T### or /ticket new "title"');
+    save({ ticket: t, ...(t ? { lastLogAt: t.lastLogAt ?? t.last_log_at ?? cache.lastLogAt } : { writesSinceLog: 0, lastLogAt: null, waiting: null }) });
+    return out(0, t ? `ticket: ${bound(t)} (open since ${t.opened_at}); ${cache.writesSinceLog} change(s) since the last log${waitNote(cache)}` : 'no ticket: bind one with /ticket T### or /ticket new "title"');
   }
   if (cmd === "done" || cmd === "unbind") {
     const r = dc("POST", "/v1/tickets/unbind", { session_id: sessionId, reason: text || "done" }, { timeoutMs: 3000, env });
     if (r.kind !== "ok") return asError(r);
-    save({ ticket: null, writesSinceLog: 0, lastLogAt: null, lastNudgeAt: null });
+    save({ ticket: null, writesSinceLog: 0, lastLogAt: null, lastNudgeAt: null, waiting: null });
     ev("unbind", { task_ref: r.body?.ticket?.task_ref ?? null });
     return out(0, r.body?.unbound ? `ticket closed: ${bound(r.body.ticket)}` : "no ticket was open");
   }
@@ -104,9 +107,24 @@ export function main(argv, { env = process.env, now = new Date(), call: rawCall 
       return out(1, 'no open ticket on the desk: bind first with /ticket T### or /ticket new "title"');
     }
     if (r.kind !== "ok") return asError(r);
-    save({ writesSinceLog: 0, lastLogAt: now.toISOString(), lastNudgeAt: null });
+    save({ writesSinceLog: 0, lastLogAt: now.toISOString(), lastNudgeAt: null, waiting: null });
     ev("log", { task_ref: cache.ticket?.task_ref ?? r.body?.entry?.task_ref ?? null });
     return out(0, `logged on ${r.body?.entry?.task_ref ?? cache.ticket?.task_ref ?? "the open ticket"}`);
+  }
+  if (cmd === "wait") {
+    // A wait is a log entry whose text starts "WAITING:": the desk reads the latest entry, so the next non-WAITING log ends it (no endpoint of its own).
+    if (!text) return out(2, `wait needs what you wait on. ${USAGE}`);
+    if (WAITING_PREFIX.length + text.length > 1000) return out(2, "wait text is limited to 1000 characters including the WAITING: prefix");
+    const r = dc("POST", "/v1/tickets/log", { session_id: sessionId, text: WAITING_PREFIX + text }, { timeoutMs: 3000, env });
+    if (r.kind === "http" && r.status === 409 && r.body?.error === "no_active_ticket") {
+      save({ ticket: null });
+      return out(1, 'no open ticket on the desk: bind first with /ticket T### or /ticket new "title"');
+    }
+    if (r.kind !== "ok") return asError(r);
+    save({ writesSinceLog: 0, lastLogAt: now.toISOString(), lastNudgeAt: null, waiting: { since: now.toISOString(), on: text } });
+    const ref = r.body?.entry?.task_ref ?? cache.ticket?.task_ref ?? null;
+    ev("wait", { task_ref: ref });
+    return out(0, `waiting on ${ref ?? "the open ticket"}: ${text}`);
   }
   if (cmd === "new") {
     if (!text) return out(2, `new needs a title. ${USAGE}`);
@@ -114,7 +132,7 @@ export function main(argv, { env = process.env, now = new Date(), call: rawCall 
     if (r.kind === "timeout" || r.kind === "slow") return out(1, `no answer yet for "${text}": the desk may still be creating the task. Do NOT run /ticket new again: look for the task on the board (or wait a minute) and bind it with /ticket T###`);
     if (r.kind !== "ok") return asError(r);
     const t = r.body?.ticket ?? { task_ref: r.body?.task_ref };
-    save({ ticket: t, writesSinceLog: 0, lastLogAt: now.toISOString(), lastNudgeAt: null });
+    save({ ticket: t, writesSinceLog: 0, lastLogAt: now.toISOString(), lastNudgeAt: null, waiting: null });
     ev("new", { task_ref: r.body?.task_ref ?? null });
     return out(0, `created and bound ${r.body?.task_ref ?? bound(t)}: ${r.body?.title ?? text}`);
   }
@@ -126,7 +144,7 @@ export function main(argv, { env = process.env, now = new Date(), call: rawCall 
   const t = r.body?.ticket;
   if (!t) return out(1, "the desk answered without a ticket");
   const unchanged = r.body?.unchanged === true;
-  save({ ticket: t, ...(unchanged ? {} : { writesSinceLog: 0, lastLogAt: now.toISOString(), lastNudgeAt: null }) });
+  save({ ticket: t, ...(unchanged ? {} : { writesSinceLog: 0, lastLogAt: now.toISOString(), lastNudgeAt: null, waiting: null }) });
   ev(unchanged ? "bind-unchanged" : r.body?.switched ? "switch" : "bind", { task_ref: t.task_ref });
   return out(0, unchanged ? `already on ${bound(t)}` : r.body?.switched ? `switched to ${bound(t)}${r.body?.previous?.task_ref ? ` (from ${r.body.previous.task_ref})` : ""}` : `bound to ${bound(t)}`);
 }

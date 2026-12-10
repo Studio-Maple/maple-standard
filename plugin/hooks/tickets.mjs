@@ -61,7 +61,7 @@ export function questionOptions(toolInput) {
 
 /** Heartbeat. Returns the nudge text (and stamps lastNudgeAt) when the held ticket is overdue and not nudged in the last 10 min. */
 export function heartbeatNudge(cfg, sessionId, cache, now) {
-  if (!cache.ticket?.task_ref) return null;
+  if (!cache.ticket?.task_ref || cache.waiting) return null; // a waiting session has nothing to log
   const base = Date.parse(cache.lastLogAt ?? cache.ticket.opened_at ?? "");
   if (Number.isNaN(base)) {
     writeCache(cfg.main, sessionId, { ...cache, lastLogAt: now.toISOString() }, now); // no clock yet: start it now
@@ -169,7 +169,7 @@ export function run(input, deps = {}) {
   }
 
   if (event === "Stop") {
-    if (!cache.ticket?.task_ref || cache.writesSinceLog <= 0) return { out: null };
+    if (!cache.ticket?.task_ref || cache.writesSinceLog <= 0 || cache.waiting) return { out: null };
     const firedBlock = cfg.mode === "block" && !input?.stop_hook_active;
     ev("stop", { task_ref: cache.ticket.task_ref, writes: cache.writesSinceLog, firedBlock });
     return { out: firedBlock ? { decision: "block", reason: LOG_REASON } : { systemMessage: `tickets: ${cache.writesSinceLog} change(s) on ${cache.ticket.task_ref} since the last log. ${LOG_REASON}` } };
@@ -182,7 +182,7 @@ export function run(input, deps = {}) {
     if (sv.ok && !cache.desk?.silent) {
       const r = call({ apiUrl: sv.apiUrl, tokenRef: sv.tokenRef }, "POST", ...withApp("POST", "/v1/tickets/unbind", { session_id: sessionId, reason: "session-end" }, cache.desk?.sendApp), { timeoutMs: END_TIMEOUT_MS, hardMs: END_HARD_MS });
       verdict = r.kind === "ok" ? "unbound" : r.kind;
-      if (r.kind === "ok") writeCache(cfg.main, sessionId, { ...cache, ticket: null, writesSinceLog: 0 }, now);
+      if (r.kind === "ok") writeCache(cfg.main, sessionId, { ...cache, ticket: null, writesSinceLog: 0, waiting: null }, now);
     }
     ev("session-end", { task_ref: cache.ticket.task_ref, verdict });
     return { out: null };

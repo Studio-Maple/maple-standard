@@ -151,7 +151,7 @@ export function withApp(method, path, body, app) {
 
 const safe = (id) => String(id).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80);
 export const cachePath = (main, sessionId) => resolve(main, CACHE_DIR, `${safe(sessionId)}.json`);
-const EMPTY = () => ({ ticket: null, writesSinceLog: 0, lastLogAt: null, lastNudgeAt: null, ownerWait: null, desk: null });
+const EMPTY = () => ({ ticket: null, writesSinceLog: 0, lastLogAt: null, lastNudgeAt: null, ownerWait: null, waiting: null, desk: null });
 
 export function readCache(main, sessionId) {
   try {

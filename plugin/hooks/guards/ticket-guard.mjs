@@ -35,6 +35,7 @@ export function check(ctx, deps = {}) {
   const what = isWrite ? ctx.tool : "git commit";
   if (cache.ticket?.task_ref) {
     cache.writesSinceLog += 1;
+    cache.waiting = null; // a bound write ends the local wait state (the desk-side one ends at the next real /ticket log)
     try {
       writeCache(cfg.main, sessionId, cache, now);
     } catch {

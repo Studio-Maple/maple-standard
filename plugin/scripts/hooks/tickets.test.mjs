@@ -787,6 +787,82 @@ try {
     assert.match(y.stderr, /payload did not parse/);
     assert.deepEqual(eventsOf(off.root), []);
   });
+  // ---- /ticket wait --------------------------------------------------------------------------------------------------
+  await t("wait: posts a WAITING: log entry through the log path and caches the wait; show prints it; empty or blank reason is exit 2 and posts nothing", async () => {
+    const r = repo(CFG);
+    const sid = "wt1";
+    await cli(r, sid, "T5");
+    const before = desk.log.length;
+    let x = await cli(r, sid, "wait");
+    assert.equal(x.code, 2);
+    assert.match(x.stderr, /wait needs what you wait on/);
+    x = cliMain(["wait", "   ", "--session", sid, "--cwd", r.root], { env: r.env });
+    assert.equal(x.code, 2);
+    assert.equal(desk.log.length, before, "nothing posted for a refused wait");
+    x = await cli(r, sid, "wait", "the", "owner", "to", "pick", "an", "option");
+    assert.equal(x.code, 0, x.stderr);
+    assert.match(x.stdout, /^waiting on #T5: the owner to pick an option/);
+    assert.deepEqual(desk.log.at(-1), { task_ref: "#T5", text: "WAITING: the owner to pick an option" });
+    const c = cacheOf(r.root, sid);
+    assert.equal(c.waiting.on, "the owner to pick an option");
+    assert.ok(Date.parse(c.waiting.since) > 0);
+    assert.equal(c.writesSinceLog, 0);
+    assert.ok(Date.now() - Date.parse(c.lastLogAt) < 60000);
+    assert.ok(eventsOf(r.root).some((e) => e.kind === "wait" && e.task_ref === "#T5"));
+    x = await cli(r, sid);
+    assert.match(x.stdout, /waiting on: the owner to pick an option \(since /);
+    x = await cli(r, sid, "wait", "x".repeat(995));
+    assert.equal(x.code, 2, "prefix counts toward the 1000 character limit");
+  });
+
+  await t("wait: no open ticket is the same 409 as log (cache cleared, exit 1); slow and down behave like log", async () => {
+    const r = repo(CFG);
+    let x = await cli(r, "wt2", "wait", "a build");
+    assert.equal(x.code, 1);
+    assert.match(x.stderr, /no open ticket/);
+    assert.equal(cacheOf(r.root, "wt2").waiting ?? null, null);
+    const run = (kind) => cliMain(["wait", "a build", "--session", "wt3", "--cwd", r.root], { env: r.env, call: () => ({ kind, status: null, body: null }) });
+    seedCache(r, "wt3", { ticket: { task_ref: "#T5" }, desk: { up: true } });
+    x = run("slow");
+    assert.equal(x.code, 1);
+    assert.match(x.stderr, /timed out after 45 s/);
+    assert.equal(cacheOf(r.root, "wt3").waiting ?? null, null, "a wait that did not reach the desk is not cached");
+    x = run("down");
+    assert.equal(x.code, 1);
+    assert.match(x.stderr, /not reachable/);
+    assert.equal(cacheOf(r.root, "wt3").waiting ?? null, null);
+    const seen = [];
+    cliMain(["wait", "a build", "--session", "wt3", "--cwd", r.root], { env: r.env, call: (tg, m, pth, b, o) => { seen.push(o); return { kind: "slow", status: null, body: null }; } });
+    assert.ok(seen.length && seen.every((o) => o.hardMs === CLI_HARD_MS));
+  });
+
+  await t("wait: the heartbeat nudge and the Stop block are suppressed while waiting; a bound write clears the wait and they resume; log, done and a new bind also clear it", async () => {
+    const r = repo({ ...CFG, tickets: "block" });
+    seedCache(r, "wt4", { ticket: { task_ref: "#T5" }, lastLogAt: at(0).toISOString(), writesSinceLog: 3, waiting: { since: at(0).toISOString(), on: "ci" } });
+    assert.equal(beat(r, "wt4", 120), null, "no nudge while waiting");
+    assert.equal(hookRun({ cwd: r.root, session_id: "wt4", hook_event_name: "Stop" }).out, null, "no Stop block while waiting");
+    const posted = desk.calls.length;
+    assert.equal((await edit(r, "wt4")).deny, undefined);
+    const c = cacheOf(r.root, "wt4");
+    assert.equal(c.waiting, null);
+    assert.equal(c.writesSinceLog, 4);
+    assert.equal(desk.calls.length, posted, "the write posts nothing to the desk");
+    assert.ok(beat(r, "wt4", 121), "nudge resumes");
+    assert.equal(hookRun({ cwd: r.root, session_id: "wt4", hook_event_name: "Stop" }).out.decision, "block");
+    // log, done, new bind
+    for (const [sid, args] of [["wt5", ["log", "did it"]], ["wt6", ["done"]], ["wt7", ["T9"]], ["wt8", ["new", "Another"]]]) {
+      await cli(r, sid, "T5");
+      await cli(r, sid, "wait", "ci");
+      assert.ok(cacheOf(r.root, sid).waiting, `${sid} waiting`);
+      const x = await cli(r, sid, ...args);
+      assert.equal(x.code, 0, x.stderr);
+      assert.equal(cacheOf(r.root, sid).waiting, null, `${args[0]} clears the wait`);
+    }
+    await cli(r, "wt9", "T5");
+    await cli(r, "wt9", "wait", "ci");
+    await cli(r, "wt9", "T5");
+    assert.ok(cacheOf(r.root, "wt9").waiting, "binding the same task again is a no-op and keeps the wait");
+  });
 } finally {
   server.close();
   rmSync(tmp, { recursive: true, force: true });

@@ -3,7 +3,7 @@ type: guide
 title: Session tickets (/ticket + ticket hooks)
 description: every session holds a ticket for a board task before it changes anything, takes a new ticket when it moves to another task, and logs what it did; the desk keeps the work log. Config keys, modes, hooks, events and the warn-to-block plan.
 tags: [hooks, commands, beta, tickets, desk]
-timestamp: 2026-12-09
+timestamp: 2026-12-10
 audience: the owner and anyone enabling it in a project, or reading its events to decide when to move from warn to block
 authoritative_for: [the /ticket command, the maplework config block, the ticket guard and hooks, the ticket cache and events, the desk client]
 code: [plugin/commands/ticket.md, plugin/scripts/tickets/cli.mjs, plugin/scripts/tickets/client.mjs, plugin/scripts/tickets/lib.mjs, plugin/hooks/tickets.mjs, plugin/hooks/guards/ticket-guard.mjs, plugin/hooks/guard.mjs, plugin/hooks/hooks.json, plugin/scripts/hooks/tickets.test.mjs]
@@ -27,11 +27,20 @@ plugin is the session side. The desk contract (routes, errors, which desk a repo
 | `/ticket T913` | bind to that task (or switch to it; same task again is a no-op) |
 | `/ticket new "title"` | create a task from the title and bind |
 | `/ticket log "what was done"` | append a progress note (1-1000 chars) to the open ticket; resets the heartbeat clock |
-| `/ticket` | show the current ticket |
+| `/ticket wait "<on what>"` | say this session waits on something (see Waiting); needs a non-empty reason |
+| `/ticket` | show the current ticket (and the wait, when set) |
 | `/ticket done` | unbind |
 
 After every successful call the binding is cached in `<main checkout>/.maple/tickets/<session_id>.json` (shared by every
 worktree). The hooks read only that cache; nothing on the tool hot path touches the network.
+
+## Waiting (`/ticket wait`)
+
+A ticket whose latest work-log entry starts with `WAITING:` is in a wait state on the desk, which then sends no idle notice, push or keep-warm ping for it; any later non-`WAITING:` log entry ends it. There is no endpoint of its own: `/ticket wait "<on what>"` posts `WAITING: <on what>` through the same `POST /v1/tickets/log` as `/ticket log` (same errors, including the 409 no open ticket), and caches `waiting: {since, on}` (event `wait`).
+
+- **Rule:** a wait says on what; an owner wait still needs the board task's why/ask. The CLI only refuses an empty reason and does not judge quality.
+- **Locally**, while `waiting` is set the progress heartbeat and the Stop "log what you did" block stay quiet (a waiting session has nothing to log). It ends on `/ticket log`, `/ticket done`, a new bind (a switch or `new`; binding the same task again keeps it) or the first bound write the ticket guard allows. That write only clears the local cache so nudges resume: the plugin posts nothing, and the desk-side wait ends at the next real `/ticket log`.
+- `/ticket` show appends `waiting on: <text> (since <iso>)`.
 
 ## Config (`maple.config.json`)
 
@@ -111,7 +120,7 @@ The desk sets `MAPLE_DESK_RUN=1` on its floor-lane headless runs (the desk side 
 
 `.maple/ticket-events.jsonl` (main checkout): `pretool` (verdict `warned` | `blocked` | `desk-unavailable`), `session-start`
 (desk `up` | `down` | `slow` | `old` | `none-serves` | `no-app-support` | `unknown-app` | `no-credential`), `stop`, `session-end`, `heartbeat-nudge`, `owner-wait`, `owner-unwait`, and the CLI's `bind`,
-`switch`, `new`, `log`, `unbind`.
+`switch`, `new`, `log`, `wait`, `unbind`.
 
 ## Warn to block plan
 
