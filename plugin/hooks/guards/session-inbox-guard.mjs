@@ -15,13 +15,15 @@
 //     such a path, whatever the verb (cat, type, Get-Content, cp, copy, robocopy, xcopy, node -e, python -c, ...);
 //     `find ... -exec`; copying the whole config dir; a variable assigned the sessions path; and anything that
 //     opens a cc-msg pipe: `cc-msg-<hex>`, `\\.\pipe\LOCAL\cc-msg*`, [System.IO.Pipes], net.connect /
-//     createConnection near a pipe or .sock path, a bare `cc-msg` inside interpreter code.
+//     createConnection or [System.IO.Pipes] only when the command names a cc-msg pipe, a bare `cc-msg` inside interpreter code.
+// Only the HOME config dir counts (~, C:/Users/x, /home/x, /Users/x, CLAUDE_CONFIG_DIR): a project's own .claude/sessions is allowed.
+// `bash -c '...'` / `pwsh -c` wrappers are judged by their inner command; `git -C <sessions dir> show|diff|grep|cat-file` is denied.
 // Allowed: listing the sessions dir by NAME (ls, dir, Get-ChildItem, find without -exec) when nothing in the same
 // pipeline can read the names back as files; text that merely MENTIONS the strings (git messages, echo text,
 // heredoc bodies, grep/rg/Select-String patterns, `grep cc-msg docs/`, a doc named cc-msg-notes.md).
 // Known miss: a script that builds the path or pipe name at runtime (concatenation, os.homedir() + parts, env
 // indirection) is invisible to command-text rules.
-import { inspectableArgs, isDataOnly } from "./shell.mjs";
+import { gitInfo, inspectableArgs, isDataOnly, parseShell } from "./shell.mjs";
 
 const MESSAGE =
   "BLOCKED (session-inbox-guard, #T48): session inbox keys and pipes are for the desktop app and the desk only; use SendMessage to reach another session.";
@@ -41,7 +43,7 @@ const ENC_FLAG = /^-(e|ec|enc|encodedcommand)$/i;
 
 // What a pipe-opening command looks like, matched on lower-case text with backslashes turned into slashes.
 const PIPE_STRONG =
-  /cc-msg-(?:[0-9a-f]{4,}|[*?$<{%])|pipe\/[^\s]*cc-msg|local\/cc-msg|cc-msg[^\s]*\.sock|system\.io\.pipes|namedpipeclientstream|io\.pipes\./;
+  /cc-msg-(?:[0-9a-f]{4,}|[*?$<{%])|pipe\/[^\s]*cc-msg|local\/cc-msg|cc-msg[^\s]*\.sock/;
 const CONNECT_CALL = /net\.connect|createconnection|net\.socket|socket\.af_unix|\bwin32pipe\b|\bwin32file\b|\bcreatefile\w*\(/;
 const PIPE_NEARBY = /pipe|\.sock|cc-msg/;
 
@@ -57,26 +59,28 @@ function canon(t) {
 const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const cfgDir = () => (process.env.CLAUDE_CONFIG_DIR ? canon(process.env.CLAUDE_CONFIG_DIR).replace(/\/+$/, "") : "");
 
+// A sessions folder counts only under the HOME config dir (~, /home/x, /Users/x, C:/Users/x, /root) or CLAUDE_CONFIG_DIR.
+// A project's own .claude/sessions is not it, unless the same command also names a home / config-dir token (`loose`).
+const HOME_ROOT = "(?:~|(?:[a-z]:)?/(?:users|home)/[^/\\s]+|/root)/\\.claude";
+const HOME_TOKEN = /~|<cfg>|homedir|expanduser|userprofile|\bhome\b|process\.env|os\.environ|path\.home/;
+
 /** Does canonical text name something under <config dir>/sessions (or a token / session-map file by name)? */
-function pathHit(c) {
-  if (!/sessions|\.key|\.claude|<cfg>|\/s[a-z]*[*?]/.test(c) && !cfgDir()) return false;
+function pathHit(c, loose = false) {
   const cfg = cfgDir();
-  const roots = [esc(".claude"), esc("<cfg>")];
-  if (cfg) roots.push(esc(cfg));
-  const R = `(?:${roots.join("|")})`;
+  const R = `(?:${loose ? "\\.claude" : HOME_ROOT}|<cfg>${cfg ? `|${esc(cfg)}` : ""})`;
   return (
     new RegExp(`${R}/sessions(?![a-z0-9_.-])`).test(c) ||
     /\d+\.[0-9a-f]{4,}\.key(?![a-z0-9_])/.test(c) ||
     new RegExp(`${R}/[^\\s]*\\.key(?![a-z0-9_])`).test(c) ||
     new RegExp(`${R}/s[a-z]*[*?]`).test(c) ||
-    /\.claude["'\s,+/]{1,8}sessions/.test(c) // path.join(home, '.claude', 'sessions')
+    (loose && /\.claude["'\s,+/]{1,8}sessions/.test(c)) // path.join(home, '.claude', 'sessions')
   );
 }
 
 /** The config dir itself (`~/.claude`, `~/.claude/*`, `$CLAUDE_CONFIG_DIR`): reading it recursively reaches sessions/. */
 function isRoot(c) {
   const cfg = cfgDir();
-  return /(?:^|\/)\.claude(?:\/\*{0,2})?\/?$/.test(c) || /<cfg>(?:\/\*{0,2})?\/?$/.test(c) || (cfg && (c === cfg || c === `${cfg}/`));
+  return new RegExp(`${HOME_ROOT}(?:/\\*{0,2})?/?$`).test(c) || /<cfg>(?:\/\*{0,2})?\/?$/.test(c) || Boolean(cfg && (c === cfg || c === `${cfg}/`));
 }
 
 const isAbs = (t) => /^(?:[a-z]:|\/|~|\\|\$|%|<cfg>)/i.test(t);
@@ -139,7 +143,7 @@ function deny() { return { deny: MESSAGE }; }
 function checkPipeText(text, interp) {
   const l = String(text).toLowerCase().replace(/\\/g, "/");
   if (PIPE_STRONG.test(l)) return true;
-  if (interp && (/cc-msg/.test(l) || (CONNECT_CALL.test(l) && PIPE_NEARBY.test(l)))) return true;
+  if (interp && /cc-msg/.test(l)) return true;
   return false;
 }
 
@@ -165,54 +169,97 @@ function checkFileTool(ctx) {
   return cands.some(hit) ? deny() : undefined;
 }
 
-export function check(ctx) {
-  const { tool } = ctx;
-  if (tool !== "Bash" && tool !== "PowerShell") return checkFileTool(ctx);
-  if (!ctx.command) return undefined;
+const WRAP_SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd"]);
+const GIT_NAME_ONLY = new Set(["ls-files", "ls-tree", "status", "rev-parse", "branch", "remote", "config", "init"]);
 
-  const segs = ctx.segments();
+/** The inner command text of `bash -c '...'`, `sh -lc`, `pwsh -Command ...`, `cmd /c ...`; null when the shell runs a script file. */
+function innerCode(seg) {
+  if (!WRAP_SHELLS.has(seg.verb)) return null;
+  const a = seg.args.map((w) => w.text);
+  const ps = seg.verb === "pwsh" || seg.verb === "powershell";
+  const re = ps ? /^-(c|command)$/i : seg.verb === "cmd" ? /^\/[ck]$/i : /^-[a-z]*c$/i;
+  const i = a.findIndex((t) => re.test(t));
+  if (i < 0 || i + 1 >= a.length) return null;
+  return { code: a.slice(i + 1).join(" "), ps: ps || seg.verb === "cmd" };
+}
+
+/** `git -C <dir> show|cat-file|diff|grep ...` on the sessions folder reads the files; name-only subcommands pass. */
+function checkGit(seg, base) {
+  const g = gitInfo(seg);
+  if (!g || GIT_NAME_ONLY.has(g.sub)) return false;
+  const dirs = [g.dir, ...seg.args.filter((w) => /^--(git-dir|work-tree)=/.test(w.text)).map((w) => w.text.replace(/^[^=]*=/, ""))].filter(Boolean);
+  for (const d of dirs) {
+    if (variants(d, base).some((c) => pathHit(c, HOME_TOKEN.test(c)))) return true;
+    if (variants(d, base).some(isRoot) && g.args.some((w) => variants(w.text.replace(/^[^:]*:/, ""), d).some((c) => pathHit(c)))) return true;
+  }
+  return false;
+}
+
+function scan(segs, ctx, depth, outerSafe) {
   const pipes = new Map();
   for (const s of segs) { if (!pipes.has(s.pipe)) pipes.set(s.pipe, []); pipes.get(s.pipe).push(s); }
   let interpreterSeen = false;
 
   for (const seg of segs) {
-    if (CD_VERBS.has(seg.verb) || seg.verb === "git") continue;
+    if (CD_VERBS.has(seg.verb)) continue;
+    const base = seg.cd ?? ctx.cwd;
+    if (seg.verb === "git") { if (checkGit(seg, base)) return true; continue; }
     const interp = INTERPRETERS.has(seg.verb);
     if (interp) interpreterSeen = true;
     const data = isDataOnly(seg);
     let words = data ? seg.words.filter((w) => w.redir) : [seg.words[0], ...inspectableArgs(seg, { includeRedir: true })];
     words = withoutPattern(seg, words);
-    const base = seg.cd ?? ctx.cwd;
     const texts = [...words.map((w) => w.text), ...Object.values(seg.env ?? {}), ...decodeEncoded(seg)];
+    const safe = outerSafe && pipeSafe(seg, pipes);
 
+    // a shell wrapper: judge the inner command on its own, so a name-only listing inside stays allowed
+    const inner = depth < 3 ? innerCode(seg) : null;
+    if (inner) {
+      if (!safe) { if (scan(parseShell(inner.code, inner.ps ? "powershell" : "bash"), { ...ctx, command: inner.code }, depth + 1, false)) return true; }
+      else if (scan(parseShell(inner.code, inner.ps ? "powershell" : "bash"), { ...ctx, command: inner.code }, depth + 1, true)) return true;
+      for (const t of texts) if (checkPipeText(t, false)) return true;
+      if (checkPipeText(codeWords(seg, words).join(" "), true)) return true;
+      continue;
+    }
+
+    const loose = HOME_TOKEN.test(texts.map(canon).join(" "));
+    const hits = (fn) => texts.some((t) => variants(t, base).some((c) => fn(c, loose)));
     const listing = LIST_VERBS.has(seg.verb) && !(seg.verb === "find" && seg.args.some((a) => FIND_ACTIONS.test(a.text)));
-    const pathBad = texts.some((t) => variants(t, base).some(pathHit));
-    if (pathBad && !(listing && pipeSafe(seg, pipes))) return deny();
+    if (hits(pathHit) && !(listing && safe)) return true;
 
-    const roots = texts.some((t) => variants(t, base).some(isRoot));
-    if (roots) {
-      if (listing && !pipeSafe(seg, pipes)) return deny();
-      if (COPY_VERBS.has(seg.verb) || (seg.verb === "find" && seg.args.some((a) => FIND_ACTIONS.test(a.text)))) return deny();
+    if (hits(isRoot)) {
+      if (listing && !safe) return true;
+      if (COPY_VERBS.has(seg.verb) || (seg.verb === "find" && seg.args.some((a) => FIND_ACTIONS.test(a.text)))) return true;
       const recursive = seg.args.some((a) => /^-[a-z]*r[a-z]*$/i.test(a.text) || /^--recursive$/i.test(a.text) || /^-recurse$/i.test(a.text));
       const filtered = seg.args.some((a) => /^(--include|--glob|-g|--type|-t|-include|--exclude)/i.test(a.text));
-      if (GREP_VERBS.has(seg.verb) && !filtered && (seg.verb === "rg" || seg.verb === "ag" || seg.verb === "ack" || recursive)) return deny();
+      if (GREP_VERBS.has(seg.verb) && !filtered && (seg.verb === "rg" || seg.verb === "ag" || seg.verb === "ack" || recursive)) return true;
     }
 
     if (!listing) {
-      const code = interp ? codeWords(seg, words) : [];
-      for (const t of texts) if (checkPipeText(t, false)) return deny();
-      if (interp) { const joined = [...code, ...decodeEncoded(seg)].join(" "); if (checkPipeText(joined, true)) return deny(); }
+      for (const t of texts) if (checkPipeText(t, false)) return true;
+      if (interp && checkPipeText([...codeWords(seg, words), ...decodeEncoded(seg)].join(" "), true)) return true;
     }
   }
 
   // heredoc / here-string bodies are dropped by the tokenizer: an interpreter may consume them, so scan the raw text
   if (interpreterSeen && /<<|@['"]/.test(ctx.command)) {
-    if (pathHit(canon(ctx.command)) || checkPipeText(ctx.command, true)) return deny();
+    const raw = canon(ctx.command);
+    if (pathHit(raw, HOME_TOKEN.test(raw)) || checkPipeText(ctx.command, true)) return true;
   }
   // `p=~/.claude/sessions` alone is an env-only statement the tokenizer drops: a variable holding the sessions path
   for (const m of ctx.command.matchAll(/(?:^|[;&|(\n]\s*)(?:export\s+|local\s+|readonly\s+)?[A-Za-z_]\w*=(\S+)/g)) {
-    if (variants(m[1].replace(/^["']|["']$/g, ""), ctx.cwd).some(pathHit)) return deny();
+    if (variants(m[1].replace(/^["']|["']$/g, ""), ctx.cwd).some((c) => pathHit(c))) return true;
   }
+  return false;
+}
+
+export function check(ctx) {
+  const { tool } = ctx;
+  if (tool !== "Bash" && tool !== "PowerShell") return checkFileTool(ctx);
+  if (!ctx.command) return undefined;
+  if (scan(ctx.segments(), ctx, 0, true)) return deny();
+  // a cc-msg pipe named through a pipe API whose arguments the tokenizer cannot see (PowerShell [IO.Pipes...]::new('.', 'cc-msg'))
+  if (/system\.io\.pipes|namedpipeclientstream/i.test(ctx.command) && /cc-msg/i.test(ctx.command)) return deny();
   return undefined;
 }
 
