@@ -68,6 +68,9 @@ try {
   check("--no-evidence without --why is refused", r.status === 1 && /needs --why/.test(r.stderr));
   r = run(["--root", repo, "done", "8", "--no-evidence", "--why", "Owner  process status:  decided to drop it."]);
   check("--no-evidence --why sets evidence: none + why: and closes", r.status === 0 && /evidence: none/.test(text()) && /why: Owner process status: decided to drop it\./.test(text()) && /status: done/.test(text()), r.stderr);
+  check("a closed task has its box checked", text().includes("- [x] **#T8 "));
+  r = run(["--root", repo, "set", "8", "status=open"]);
+  check("reopen by set unchecks the box, so readers stop seeing it as closed", r.status === 0 && text().includes("- [ ] **#T8 ") && /status: open/.test(text()), r.stderr);
   reset(task(9, "  evidence: none\n")); r = run(["--root", repo, "done", "9"]);
   check("evidence: none without a why: line is refused, names why", r.status === 1 && /needs a `why:` line/.test(r.stderr), r.stderr);
   reset(task(10, "  evidence: none\n  why: research only\n")); r = run(["--root", repo, "done", "10"]);

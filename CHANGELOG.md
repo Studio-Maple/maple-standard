@@ -7,6 +7,7 @@ All notable changes to this project. Format loosely follows
 
 - **A task closes only with a landed SHA.** `task.mjs done` and `set status=done` refuse unless the task has `landed: <sha>` that is an ancestor of the target branch (`repo.devBranch`, else the remote default; checked in the code repo even when the ledger lives in an intent repo), or `evidence: none` plus a `why:` line. `done <ID> --landed <sha>` and `done <ID> --no-evidence --why "<reason>"` close in one command; a refusal names the missing field and prints the exact fix. Old closed tasks are not re-checked.
 - **Ledger guard: close needs evidence.** An Edit/Write that flips a task to done without `landed: <sha>` or `evidence: none` + `why:` is denied with the same message (text level only, no git).
+- **Reopening a task unchecks its box.** `task.mjs set <ID> status=open` (or any open status) on a closed task left `- [x]`, so readers still saw it as closed. The checkbox now follows the status; `set status=done` checks it.
 - Land already writes `landed: <date> <short sha>` on the task; a later `done` now passes on it.
 
 ## [0.36.5] - 2026-12-10

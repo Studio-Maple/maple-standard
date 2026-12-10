@@ -227,6 +227,15 @@ export async function run(argv, env = process.env) {
     enforceFlow(text, next, ref, env.MAPLE_TODAY || undefined);
     const before = tasksIn(text).find((t) => t.id === ref), after = tasksIn(next).find((t) => t.id === ref);
     if (after && isDone(after) && !(before && isDone(before))) enforceClose(root, ref, after.fields);
+    // The checkbox follows the status: readers (the desk, check-ledger) take `- [x]` as closed, so a reopen must uncheck it and a close by `set` must check it.
+    const st = fields.find(([k]) => k === "status")?.[1]?.trim().toLowerCase();
+    if (after && st) {
+      const eol = next.includes("\r\n") ? "\r\n" : "\n";
+      const ls = next.split(/\r?\n/);
+      if (st === "done") ls[after.line] = ls[after.line].replace("- [ ]", "- [x]");
+      else if (st !== "cancelled") ls[after.line] = ls[after.line].replace(/- \[[xX]\]/, "- [ ]");
+      next = ls.join(eol);
+    }
     write(file, next);
     return `Updated ${ref}: ${[...fields.map(([k, v]) => `${k}=${v}`), ...(ask !== undefined ? [`ask=${options.length} options`] : []), ...(steps.length ? [`steps=${steps.length}`] : [])].join(", ")}`;
   }
