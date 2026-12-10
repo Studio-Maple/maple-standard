@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T50 — Gate: plugin-only config keys do not widen the affected set.** One added line under maplework in maple.config.json made a consuming project's ci:gate treat everything as affected (26+ minutes under the machine lock). The affected-set logic compares config by key: a change confined to keys no check reads (maplework.*, tickets) widens nothing; any other key keeps today's full run. Unknown keys fail closed. Tests for both.
+  planned: 2026-12-14
+  by: plugin CEO
+
 - [ ] **#T49 — Ledger: a commit cannot drop open tasks in bulk.** One commit removed 317 tasks (137 open) from a consuming project's tasks.md and nothing caught it for 19 hours. check-ledger --staged, the ledger guard and the intent-repo pre-commit hook refuse a change where open tasks present before are gone afterwards without being closed or cancelled (more than 3 in one change), naming the ids. Tests: bulk loss refused, a normal close and sweep pass.
   planned: 2026-12-11
   by: plugin CEO
