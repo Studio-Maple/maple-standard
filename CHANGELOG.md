@@ -5,6 +5,12 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.36.4] - 2026-12-10
+
+Plugin v0.36.4: the Jev decision log no longer dirties a checkout.
+
+- **No more stray `.gitignore` in sub-folders.** `jev/log.mjs` wrote `.maple/` and a `.gitignore` into whatever folder its caller ran from. In a main checkout that made the tree dirty, and a desk that requires a clean tree refused to start. The log now lives at the git top level, the top-level `.gitignore` is touched only when git does not already ignore `.maple/`, and nothing is written in a sub-folder.
+
 ## [0.36.3] - 2026-12-10
 
 Plugin v0.36.3: a hung test file fails by name, desk runs skip non-safety hooks, and `/ticket new` stops making duplicates.
