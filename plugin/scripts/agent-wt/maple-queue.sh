@@ -141,6 +141,55 @@ maple_q_write_log() {
   mv -f "$tmp" "$MAPLE_Q_DIR/results/$entry.log"
 }
 
+# ── push classification ──────────────────────────────────────────────────────
+# The push runs with --porcelain, whose ref status lines are STRUCTURAL and never localised: "<flag>\t<from>:<to>\t
+# <summary> (<reason>)" with flag "!" for a refused ref and summary "[rejected]" (the remote tip is not our ancestor:
+# reason "fetch first" / "non-fast-forward") or "[remote rejected]" (the remote's receive side said no: protected
+# branch, pre-receive hook). A local pre-push hook that exits non-zero aborts BEFORE the remote is contacted, so git
+# prints no status line at all, only "error: failed to push some refs" and exit 1; network/auth/URL failures die with
+# "fatal:" (exit 128). So: no status line + exit 1 + no "fatal:" = hook declined.
+
+# maple_q_push_class <rc> <output file> -> nonff | remote | hook | other  (call only for a failed push)
+maple_q_push_class() {
+  local rc="$1" f="$2" bang
+  bang="$(tr -d '\r' <"$f" | grep "^!$(printf '\t')" || true)"
+  if [ -n "$bang" ]; then
+    if printf '%s\n' "$bang" | grep -q '\[remote rejected\]'; then printf 'remote'; return 0; fi
+    if printf '%s\n' "$bang" | grep -Eq '\[rejected\] \((fetch first|non-fast-forward)\)'; then printf 'nonff'; return 0; fi
+    printf 'other'; return 0
+  fi
+  if [ "$rc" -eq 1 ] && ! tr -d '\r' <"$f" | grep -q '^fatal:'; then printf 'hook'; return 0; fi
+  printf 'other'
+}
+
+# maple_q_push_reason <output file> -> one scrubbed line: the "remote:" lines, else the refusal status, else the last error line
+maple_q_push_reason() {
+  local f="$1" r
+  r="$(tr -d '\r' <"$f" | sed -n 's/^remote: *//p' | sed 's/ *$//' | grep -v '^$' | head -3 | tr '\n' ';' | sed 's/;$//; s/;/; /g')"
+  [ -n "$r" ] || r="$(tr -d '\r' <"$f" | grep "^!$(printf '\t')" | head -1 | cut -f3)"
+  [ -n "$r" ] || r="$(tr -d '\r' <"$f" | grep -E '^(fatal|error):' | tail -1)"
+  printf '%s' "${r:-no reason printed}" | maple_q_scrub | tr '\n' ' ' | sed 's/ *$//'
+}
+
+# maple_q_write_push_log <entry> <class> <rc> <output file>: results/<entry>.log for the lander to print
+maple_q_write_push_log() {
+  local entry="$1" class="$2" rc="$3" f="$4" tmp="$MAPLE_Q_DIR/results/$1.log.tmp" slug total
+  slug="$(maple_q_get "$MAPLE_Q_DIR/entries/$entry" slug)"
+  total="$(wc -l <"$f" 2>/dev/null | tr -d ' ')"; total="${total:-0}"
+  {
+    printf 'land push FAILED (%s) for %s -> %s/%s\n' "$class" "$slug" "$MAPLE_REMOTE" "$MAPLE_TARGET"
+    printf 'git push exit code: %s\n' "$rc"
+    if [ "$total" -gt "$MAPLE_Q_LOG_TAIL" ]; then
+      printf -- '--- last %s of %s push output lines ---\n' "$MAPLE_Q_LOG_TAIL" "$total"
+    else
+      printf -- '--- push output (%s lines) ---\n' "$total"
+    fi
+    tail -n "$MAPLE_Q_LOG_TAIL" "$f" 2>/dev/null
+    printf -- '--- end of push output ---\n'
+  } | maple_q_scrub >"$tmp"
+  mv -f "$tmp" "$MAPLE_Q_DIR/results/$entry.log"
+}
+
 # ── the owner lock ───────────────────────────────────────────────────────────
 MAPLE_Q_OWNER=false
 
@@ -220,7 +269,7 @@ maple_q_gate() {
 # decided (landed or returned), 3 when the push lost a race (caller retries the remaining entries).
 maple_q_batch() {
   local -a entries=("$@") acc=() tips=()
-  local base tip name branch slug files i n lo hi mid land_env culprit rc rb_ok rb_out trail members probes
+  local base tip name branch slug files i n lo hi mid land_env culprit rc rb_ok rb_out trail members probes push_out push_rc pclass pmsg
 
   maple_log "land queue: ${#entries[@]} branch(es) -> $MAPLE_REMOTE/$MAPLE_TARGET"
   git fetch "$MAPLE_REMOTE" "$MAPLE_TARGET" --quiet || { for name in "${entries[@]}"; do maple_q_result "$name" error "fetch of $MAPLE_REMOTE/$MAPLE_TARGET failed"; done; return 0; }
@@ -303,12 +352,33 @@ maple_q_batch() {
   fi
   maple_ok "gate passed on the combined tip"
 
-  # 3. fast-forward push from the integration worktree (its pre-push hook finds the tree already gated)
-  if ! git -C "$MAPLE_Q_INTEG" push "$MAPLE_REMOTE" "$tip:refs/heads/$MAPLE_TARGET"; then
-    maple_warn "push of the combined tip was rejected (non-ff: $MAPLE_TARGET moved) - retrying the batch"
-    _maple_q_unlock; maple_q_integ_drop
-    return 3
+  # 3. fast-forward push from the integration worktree (its pre-push hook finds the tree already gated).
+  # The output is captured (still shown live) and CLASSIFIED: only a confirmed non-fast-forward retries the batch.
+  push_out="$MAPLE_Q_DIR/.push-out-$$"; : >"$push_out"
+  push_rc=0
+  { git -C "$MAPLE_Q_INTEG" push --porcelain "$MAPLE_REMOTE" "$tip:refs/heads/$MAPLE_TARGET" 2>&1 | tee "$push_out"; } || push_rc=$?
+  if [ "$push_rc" -ne 0 ]; then
+    pclass="$(maple_q_push_class "$push_rc" "$push_out")"
+    if [ "$pclass" = "nonff" ]; then
+      # trust it only if the target really moved since this batch was built
+      if git fetch "$MAPLE_REMOTE" "$MAPLE_TARGET" --quiet 2>/dev/null && [ "$(git rev-parse "$MAPLE_REMOTE/$MAPLE_TARGET")" != "$base" ]; then
+        maple_warn "push of the combined tip was rejected (non-ff: $MAPLE_TARGET moved) - retrying the batch"
+        rm -f "$push_out"; _maple_q_unlock; maple_q_integ_drop
+        return 3
+      fi
+      pclass="other"
+    fi
+    case "$pclass" in
+      hook)   pmsg="push declined by the pre-push hook ($MAPLE_TARGET did not move) - fix the hook failure and re-run maple-land" ;;
+      remote) pmsg="the remote refused the push ($(maple_q_push_reason "$push_out")) - $MAPLE_TARGET did not move; fix what the remote objects to and re-run maple-land" ;;
+      *)      pmsg="the push failed and $MAPLE_TARGET did not move (not a non-fast-forward): $(maple_q_push_reason "$push_out") - fix it and re-run maple-land" ;;
+    esac
+    maple_warn "$pmsg"
+    for name in "${acc[@]}"; do maple_q_write_push_log "$name" "$pclass" "$push_rc" "$push_out"; maple_q_result "$name" error "$pmsg"; done
+    rm -f "$push_out"; _maple_q_unlock; maple_q_integ_drop
+    return 0
   fi
+  rm -f "$push_out"
   for i in "${!acc[@]}"; do maple_q_result "${acc[$i]}" landed "landed in a batch of $n" "${tips[$i]}"; done
   maple_ok "landed $n branch(es) as one batch -> $MAPLE_REMOTE/$MAPLE_TARGET (${tip:0:10})"
   _maple_q_unlock; maple_q_integ_drop

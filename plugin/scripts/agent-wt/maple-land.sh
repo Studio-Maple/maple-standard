@@ -95,6 +95,9 @@ if $PUSH; then
   if [ "$STATUS" = "gate-failed" ] && [ -f "$RESULT_FILE.log" ]; then
     printf '\n%s\n' "---- land gate failure log (from the queue owner) ----"
     cat "$RESULT_FILE.log"
+  elif [ "$STATUS" = "error" ] && [ -f "$RESULT_FILE.log" ]; then
+    printf '\n%s\n' "---- land push failure log (from the queue owner) ----"
+    cat "$RESULT_FILE.log"
   fi
   maple_q_dequeue "$QENTRY"
   trap - EXIT INT TERM

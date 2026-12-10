@@ -19,12 +19,13 @@ const gateLog = join(base, "gate.log");
 const gateScript = join(base, "gate.sh");
 const glock = join(base, "gate-lock"); // MAPLE_GATE_LOCK_DIR: tests never touch the real machine-wide lock
 const lockRec = join(base, "lock.rec");
+const advanceSh = join(base, "advance.sh"); // when present the gate runs it once: simulates a concurrent push to origin between gate and push
 
 const run = (cwd, cmd, args, env = {}) => spawnSync(cmd, args, { cwd, encoding: "utf8", env: { ...process.env, ...env } });
 const g = (cwd, ...args) => { const r = run(cwd, "git", args); assert.equal(r.status, 0, `git ${args.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
 
 // the gate: records the tip it ran on; red while bad.txt exists in the tree
-writeFileSync(gateScript, `#!/usr/bin/env bash\ngit rev-parse HEAD >> "${posix(gateLog)}"\nif [ -n "$MAPLE_GATE_LOCK_HELD" ]; then { echo "HELD=$MAPLE_GATE_LOCK_HELD"; cat "$(cygpath -u "$MAPLE_GATE_LOCK_HELD" 2>/dev/null || echo "$MAPLE_GATE_LOCK_HELD")/holder.json"; } > "${posix(lockRec)}"; fi\nif [ -f bad.txt ]; then for i in $(seq 1 100); do echo "noise line $i"; done; echo "gate cwd: $(pwd)" >&2; echo "gate: bad.txt present" >&2; exit 7; fi\nexit 0\n`);
+writeFileSync(gateScript, `#!/usr/bin/env bash\ngit rev-parse HEAD >> "${posix(gateLog)}"\nif [ -n "$MAPLE_GATE_LOCK_HELD" ]; then { echo "HELD=$MAPLE_GATE_LOCK_HELD"; cat "$(cygpath -u "$MAPLE_GATE_LOCK_HELD" 2>/dev/null || echo "$MAPLE_GATE_LOCK_HELD")/holder.json"; } > "${posix(lockRec)}"; fi\nif [ -f "${posix(advanceSh)}" ]; then bash "${posix(advanceSh)}"; rm -f "${posix(advanceSh)}"; fi\nif [ -f bad.txt ]; then for i in $(seq 1 100); do echo "noise line $i"; done; echo "gate cwd: $(pwd)" >&2; echo "gate: bad.txt present" >&2; exit 7; fi\nexit 0\n`);
 run(base, "git", ["init", "-q", "--bare", "-b", "main", origin]);
 run(base, "git", ["init", "-q", "-b", "main", repo]);
 for (const [k, v] of [["user.email", "t@t"], ["user.name", "t"], ["commit.gpgsign", "false"]]) g(repo, "config", k, v);
@@ -319,6 +320,76 @@ await t("a nested run (MAPLE_GATE_LOCK_HELD = a live slot) takes no second slot 
   assert.equal(readRec().holder.label, "other gate", "the gate ran under the existing holder, no second slot");
   rmSync(glock, { recursive: true, force: true });
   dropWt("lg7");
+});
+
+// ---- push failure classification (T36): only a confirmed non-fast-forward retries ------------------------------------
+const hookFile = join(common, "hooks", "pre-push");
+const preReceive = join(origin, "hooks", "pre-receive");
+
+await t("a pre-push hook that declines the push: ONE gate, no retry, names the hook, shows its output, branch unlanded and re-landable", async () => {
+  resetGate(); refreshOrigin();
+  const before = g(repo, "rev-parse", "origin/main");
+  mkdirSync(join(common, "hooks"), { recursive: true });
+  writeFileSync(hookFile, "#!/bin/sh\necho 'FIXTURE-HOOK-OUTPUT: lint is red' >&2\nexit 1\n", { mode: 0o755 });
+  const dir = branch("hk", { "hk.txt": "hk" });
+  const r = await land(dir).done;
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /push declined by the pre-push hook \(main did not move\)/);
+  assert.match(r.out, /FIXTURE-HOOK-OUTPUT: lint is red/, "hook output shown");
+  assert.match(r.out, /---- land push failure log/);
+  assert.doesNotMatch(r.out, /retrying the batch|keeps moving|non-ff/);
+  assert.equal(gateRuns(), 1, "no re-gate");
+  refreshOrigin();
+  assert.equal(g(repo, "rev-parse", "origin/main"), before, "target untouched");
+  assert.ok(existsSync(dir), "worktree kept");
+  assert.equal(existsSync(join(repo, ".worktrees", "_land")), false, "integration worktree removed");
+  assert.equal(existsSync(lockDir), false, "owner lock released");
+  assert.equal(entries().length, 0, "queue empty");
+  assert.equal(readdirSync(join(queueDir(), "results")).length, 0, "no results or logs left behind");
+  rmSync(hookFile, { force: true });
+  const ok = await land(dir).done;
+  assert.equal(ok.code, 0, ok.out);
+  g(repo, "pull", "-q", "--ff-only", "origin", "main");
+});
+
+await t("a real non-fast-forward (origin advanced between gate and push) still retries the batch and lands", async () => {
+  resetGate();
+  const other = join(base, "other-clone");
+  rmSync(other, { recursive: true, force: true });
+  run(base, "git", ["clone", "-q", origin, other]);
+  for (const [k, v] of [["user.email", "t@t"], ["user.name", "t"], ["commit.gpgsign", "false"]]) g(other, "config", k, v);
+  writeFileSync(advanceSh, `#!/usr/bin/env bash\ncd "${posix(other)}" && git pull -q --ff-only origin main && echo x > concurrent.txt && git add -A && git commit -q -m "concurrent: concurrent.txt" && git push -q origin main\n`);
+  const r = await land(branch("nf", { "nf.txt": "nf" })).done;
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /rejected \(non-ff: main moved\) - retrying the batch/);
+  assert.equal(gateRuns(), 2, "gate ran again on the rebased tip");
+  refreshOrigin();
+  const log = originLog();
+  assert.ok(log.includes("nf: nf.txt") && log.includes("concurrent: concurrent.txt"));
+  g(repo, "pull", "-q", "--ff-only", "origin", "main");
+});
+
+await t("a remote rejection (pre-receive hook): stops at once, quotes the remote's reason, branch unlanded and re-landable", async () => {
+  resetGate(); refreshOrigin();
+  const before = g(repo, "rev-parse", "origin/main");
+  mkdirSync(join(origin, "hooks"), { recursive: true });
+  writeFileSync(preReceive, "#!/bin/sh\necho 'FIXTURE-REMOTE-REASON: branch is protected' >&2\nexit 1\n", { mode: 0o755 });
+  const dir = branch("rr", { "rr.txt": "rr" });
+  const r = await land(dir).done;
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /the remote refused the push \(FIXTURE-REMOTE-REASON: branch is protected\)/);
+  assert.doesNotMatch(r.out, /retrying the batch|keeps moving|pre-push hook/);
+  assert.equal(gateRuns(), 1, "no re-gate");
+  refreshOrigin();
+  assert.equal(g(repo, "rev-parse", "origin/main"), before);
+  assert.ok(existsSync(dir), "worktree kept");
+  assert.equal(existsSync(join(repo, ".worktrees", "_land")), false, "integration worktree removed");
+  assert.equal(existsSync(lockDir), false, "owner lock released");
+  assert.equal(readdirSync(join(queueDir(), "results")).length, 0);
+  rmSync(preReceive, { force: true });
+  const ok = await land(dir).done;
+  assert.equal(ok.code, 0, ok.out);
+  g(repo, "pull", "-q", "--ff-only", "origin", "main");
 });
 
 try { run(repo, "git", ["worktree", "prune"]); } catch { /* best effort */ }

@@ -133,6 +133,11 @@ Landings are **batched**, not serialised one gate at a time:
    `<git-dir>` and `<home>`. The waiting `maple-land` prints it to its own stdout before exiting non-zero, then the
    log is removed with the verdict. The culprit is found by the existing bisect (at most ceil(log2 n) extra gate runs,
    stops at the first red prefix); members that pass without it are re-batched, so only the returned branch gets a log.
+   **Push outcomes (#T36).** The push runs with `--porcelain` and its output is classified by the structural ref status, not by
+   text: a `[rejected] (fetch first|non-fast-forward)` line retries the batch (up to 3 times, and only if the target really moved
+   since the batch was built); a `[remote rejected]` line (protected branch, pre-receive hook) stops at once and quotes the remote's
+   reason; no status line with exit 1 (the local pre-push hook declined) stops at once with the hook's output; anything else
+   (network, auth) stops at once with git's error. A stop returns every branch in the batch as an error, unlanded and re-landable.
 5. The owner keeps draining until the queue is empty, so branches arriving during a gate join the next batch.
 
 **A lock is never stolen from a live process.** It is stale only when its holder pid is dead (a lock directory with

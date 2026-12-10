@@ -5,6 +5,8 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+- **Land queue classifies a failed push (#T36).** Any failed `git push` used to read as "non-ff: target moved" and re-ran the whole batch (rebase + gate + push) 3 times, blaming the target even when a pre-push hook had declined. The push now runs with `--porcelain` and is classified: a confirmed non-fast-forward (the target really moved) retries as before; a declined pre-push hook, a `[remote rejected]` refusal, or any other failure stops at once (no re-gate), returns every branch in the batch as an error with the hook/remote output printed, and cleans up like the other failure paths. Tests in `land-queue.integration.test.mjs`; outcomes in `docs/quality.md`.
+
 ## [0.39.1] - 2026-12-10
 
 Plugin v0.39.1: the gate lock runs a bare npm or pnpm on Windows.
