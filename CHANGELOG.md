@@ -5,6 +5,10 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+## [0.41.1] - 2026-12-10
+
+Plugin v0.41.1: agents cannot read session inbox keys or write session message pipes.
+
 - **Session inbox guard (#T48).** New `plugin/hooks/guards/session-inbox-guard.mjs` denies agent file tools and shells any read, copy, glob, hash or write of `<config dir>/sessions/*.json` and `*.key`, and any open of a `cc-msg` pipe or socket (`cc-msg-<hex>`, `[System.IO.Pipes]`, `net.connect` near a pipe). Listing the folder by name and prose mentions stay allowed; SendMessage is unaffected. 67 fixtures in `session-inbox-guard.json`; rules in `docs/security-guardrails.md` section 5b.
 
 ## [0.41.0] - 2026-12-10
