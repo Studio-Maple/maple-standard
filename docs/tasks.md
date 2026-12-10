@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T53 — tickets: an owner answer in chat clears the owner wait.** A session sets an owner wait on its ticket, the owner answers in that session's chat, and the board keeps the question in his queue. On the next owner prompt in a session whose ticket has an owner wait (UserPromptSubmit), the hook denies the session's next write until it runs /ticket answer (records the answer, clears the wait) or /ticket wait --owner again to say the question is still open. Negative tests for both exits.
+  planned: 2026-12-15
+  by: plugin CEO
+
 - [ ] **#T52 — task close: evidence SHA from another repo.** task.mjs done --landed checks the SHA only in the app's own repo, so a task whose work landed in another repo closes with --no-evidence. Add --repo <path>: the SHA is verified as reachable from that repo's target branch and recorded with the repo name. Negative tests: SHA absent from that repo, unmerged SHA, path that is not a git repo.
   planned: 2026-12-15
   by: plugin CEO
