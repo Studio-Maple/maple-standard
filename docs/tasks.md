@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T60 — Shared ledger repo: locked writes, no stash.** Uncommitted edits of two sessions in a shared ledger checkout were swept into a stash by a pull with autostash. (1) task.mjs and the ledger tools take the desk's intent lock, commit only their own file and pull with plain rebase. (2) A guard refuses git stash, --autostash, reset --hard, checkout of files and clean in a repo that holds a ledger. (3) A hand edit left uncommitted is refused at the next ledger write by another tool, naming the file. Need the lock's path and format from the desk. Tests for each refusal.
+  planned: 2026-12-15
+  by: plugin CEO
+
 - [ ] **#T59 — Ledger: a cancelled task is a closed entry.** Pilot: 437 of 472 open-looking entries in one ledger were cancelled; cancelling leaves the checkbox open. The writer marks a cancelled task closed (checked box, status cancelled) and sweeps it like a done one; the pre-commit refuses an open box with status cancelled on new and changed entries; a one-time migration command converts existing ones and passes the bulk-loss rule because nothing open vanishes. Tests incl. the migration on a fixture ledger.
   planned: 2026-12-14
   by: plugin CEO
