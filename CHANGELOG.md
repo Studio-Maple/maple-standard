@@ -5,6 +5,9 @@ All notable changes to this project. Format loosely follows
 
 ## [Unreleased]
 
+- **Per-file timeout in the suite runner (C06).** `run-suite.mjs` runs every test file under a watchdog that kills the file's whole process tree on timeout (Windows `taskkill /T /F`, POSIX process-group SIGKILL), fails the file by name (exit 124, listed in the summary), and carries on with the next file. Default 300 s per unit file and 900 s per integration file; override with `MAPLE_TEST_FILE_TIMEOUT_MS`. Test: `run-suite.test.mjs` (hanging fixture with a sleeping child). Not done: the 10-consecutive-green two-concurrent `ci:gate` proof and the jev test hermeticity.
+- **Desk runs skip non-safety hooks (C28, plugin half).** With `MAPLE_DESK_RUN=1`, `hooks/run-latest.mjs` exits 0 silently for every hook under `hooks/` except `guard.mjs`, `guards/*` and `scrub-secrets.mjs`. Documented in `docs/session-tickets.md`; test: `run-latest-desk.test.mjs`. The desk side that sets the variable is built elsewhere.
+
 ## [0.36.2] - 2026-12-10
 
 Plugin v0.36.2: three small fixes found on the first night of block mode (#T26, #T27, #T28).

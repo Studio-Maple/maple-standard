@@ -103,6 +103,10 @@ Hook entries on `AskUserQuestion` only. Desk routes (snake_case JSON, write toke
 - Options (when SessionStart's health answer had `owner_options: 1`, cached as `ownerOptions`): `options: [{label, description?, recommended?}]` from the first question's options. A trailing " (Recommended)" is stripped from the label and sets `recommended: true`; labels 1-60 chars, unique ignoring case; description truncated to 300; 2-4 entries, and fewer than 2 valid ones means no `options`. A desk that did not advertise `owner_options` never receives them. On a 400 (e.g. `secret_in_detail`) the wait is retried once without options inside the same 1.5 s cap, then fails open as before.
 - Never sent: the answers. Only the question text and its option labels/descriptions.
 
+## Desk headless runs (MAPLE_DESK_RUN)
+
+The desk sets `MAPLE_DESK_RUN=1` on its floor-lane headless runs (the desk side is built elsewhere; mission and advisor runs are not marked). With it set, the hook dispatcher `hooks/run-latest.mjs` exits 0 with no output for every hook under `hooks/` except the safety ones: `hooks/guard.mjs`, anything under `hooks/guards/`, and `hooks/scrub-secrets.mjs`. So such a run writes no session-start, stop, heartbeat or ticket rows, while the PreToolUse guard and the secret scrub still run. Scripts under `scripts/` are never skipped.
+
 ## Events
 
 `.maple/ticket-events.jsonl` (main checkout): `pretool` (verdict `warned` | `blocked` | `desk-unavailable`), `session-start`

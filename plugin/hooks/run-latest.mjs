@@ -12,6 +12,9 @@
 // The target runs IN-PROCESS (dynamic import, argv rewritten to the target so its "am I the entry point"
 // guards pass), so stdin, stdout, stderr and the exit code are the hook's own, and overhead is one small
 // JSON read. CLAUDE_PLUGIN_ROOT is set to the chosen root for the target and its children.
+// Desk runs (C28): with env MAPLE_DESK_RUN=1 (set by the desk for its floor-lane headless runs) every hook under hooks/
+// exits 0 with no output EXCEPT the safety hooks: hooks/guard.mjs, anything under hooks/guards/, and hooks/scrub-secrets.mjs.
+// Scripts under scripts/ (slash-command helpers) are never skipped. See docs/session-tickets.md.
 // Fail-safe: if the newest copy fails to LOAD (syntax error, broken import, throw before it reads stdin),
 // one line goes to stderr and the launcher's own copy of the script runs instead, so a guard never silently
 // drops out. A newest-copy failure after the hook started reading input is the hook's own behaviour,
@@ -54,9 +57,18 @@ export function newestRoot(env = process.env, ownRoot = OWN_ROOT) {
   }
 }
 
+/** Safety hooks that keep running in a desk run (MAPLE_DESK_RUN=1). Everything else under hooks/ is skipped. */
+export function skippedInDeskRun(rel, env = process.env) {
+  if (env.MAPLE_DESK_RUN !== "1") return false;
+  const p = String(rel).replace(/\\/g, "/").replace(/^\.\//, "");
+  if (!p.startsWith("hooks/")) return false;
+  return !(p === "hooks/guard.mjs" || p === "hooks/scrub-secrets.mjs" || p.startsWith("hooks/guards/"));
+}
+
 async function main() {
   const [rel, ...rest] = process.argv.slice(2);
   if (!rel) { process.stderr.write("run-latest: usage: run-latest.mjs <hooks|scripts>/<file>.mjs [args...]\n"); return 2; }
+  if (skippedInDeskRun(rel)) return 0;
   const newest = newestRoot();
   const roots = newest && !same(newest, OWN_ROOT) ? [newest, OWN_ROOT] : [OWN_ROOT];
   for (let i = 0; i < roots.length; i++) {
