@@ -15,9 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
-- [ ] **#T30 — drive.mjs may write .maple/proof and a .gitignore outside the git top level.** plugin/scripts/drive/drive.mjs line ~59 appends to join(root, '.gitignore'). If root can be a sub-folder (as happened with the jev decision log), it dirties the checkout. Check how root is resolved, pin it to the git top level like jev/log.mjs logHome, add a test. Also the reason drive proof once landed in a worktree's .maple (see #T25).
+- [x] **#T30 — drive.mjs may write .maple/proof and a .gitignore outside the git top level.** plugin/scripts/drive/drive.mjs line ~59 appends to join(root, '.gitignore'). If root can be a sub-folder (as happened with the jev decision log), it dirties the checkout. Check how root is resolved, pin it to the git top level like jev/log.mjs logHome, add a test. Also the reason drive proof once landed in a worktree's .maple (see #T25).
   planned: 2026-12-11
   by: plugin CEO
+  status: done
 
 - [ ] **#T29 — Session ticket: a waiting state the desk understands.** The desk's idle notices told sessions to run /ticket wait, which the CLI does not have (only bind, new, log, done). Decide with the MapleWork PM whether a wait state is needed (a bound session that says what it waits on, so idle notices and pushes skip it) or whether /ticket log is enough; then build or close. The notice text is being corrected desk-side.
   planned: 2026-12-12
@@ -38,7 +39,8 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
   by: plugin CEO
   status: done
 
-- [ ] **#T25 — drive CLI: mobile viewport option for proof.** Smart Memorial captured #T3 proof at desktop 1280px only: the drive CLI has no viewport option. Add a --viewport flag (mobile/tablet/desktop presets and WxH) and record it in proof.json, so mobile-first apps can prove the mobile layout. Also check why that proof landed under the worktree .maple/ and not the main checkout (v0.35.0 moved it; the session may run an older plugin). by: plugin CEO.
+- [x] **#T25 — drive CLI: mobile viewport option for proof.** Smart Memorial captured #T3 proof at desktop 1280px only: the drive CLI has no viewport option. Add a --viewport flag (mobile/tablet/desktop presets and WxH) and record it in proof.json, so mobile-first apps can prove the mobile layout. Also check why that proof landed under the worktree .maple/ and not the main checkout (v0.35.0 moved it; the session may run an older plugin). by: plugin CEO.
+  status: done
 
 - [x] **#T24 — maple-land.sh gate fails in _land: pnpm rejects the node_modules junction.** In a consuming pnpm-workspace project every /wt-land fails at the gate step in .worktrees/_land. pnpm refuses the linked node_modules (workspace hoist directory is not a real directory, then ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH). First seen on that project's #T10 land. Fix the script so the _land worktree gets a real install (or no junction) on pnpm workspaces; add a test. by: plugin CEO.
   status: done
