@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T27 — Guard hooks fail open silently on a malformed payload.** A PreToolUse payload that does not parse makes guard.mjs exit 0 with no event, so a broken payload looks the same as an allow. Keep failing open (a hook bug must not stop work) but record it: write one event (kind pretool, verdict payload-error) and a stderr line. Add a test. Found by a block-mode probe on 2026-12-10.
+  planned: 2026-12-11
+  by: plugin CEO
+
 - [ ] **#T26 — maple-land cannot update a task whose ledger lives in an intent repo.** After a land, maple-land prints 'could not update task T###: not found in tasks ledger': it looks only in the repo's own docs/tasks.md. A project whose ledger is in a separate intent repo (docs.intentRepo + docs.intentFolder in maple.config.json) never gets its task updated on land. Fix: resolve the ledger the same way task.mjs does, then update there. Test with an intentRepo fixture.
   planned: 2026-12-11
   by: plugin CEO
