@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T64 — Machine gate lock: first come, first served.** The machine gate lock has no queue: when the slot frees, whichever waiter polls first takes it, so a repo that launches gates back to back starves the others (a land waited 25 minutes behind three runs of another repo). Each waiter takes a numbered ticket in the lock dir; a freed slot goes to the lowest live ticket; a ticket whose pid is dead is dropped. Built with #T51. Tests: two waiters keep their order, a dead waiter is skipped.
+  planned: 2026-12-13
+  by: plugin CEO
+
 - [ ] **#T63 — Gate rules: warn a week, then block; red-green first.** Owner decision on the board (the board app's D109, 2026-12-11): a new gate rule goes into every app's fast checks, warns for seven days from a dated start, then blocks, with no flag to extend. First rule: a fix's test must fail before the fix (run the new or changed test against the parent commit's code; it must fail there and pass now). Tests for the date switch and for a test that passes on both sides.
   planned: 2026-12-17
   by: plugin CEO
