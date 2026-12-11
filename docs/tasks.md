@@ -15,7 +15,7 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
-- [ ] **#T65 — Guard hook timeout denies the command.** A guard hook that runs past its time limit is treated as allow today (fail-open): a command built to stall a guard gets through, as two reviews showed (keyring flag run, 500 KB heredoc run). The dispatcher sets its own deadline below the harness limit and answers deny with a plain reason when a guard has not decided in time; each guard also refuses input above a size it cannot inspect. Tests: a stalled guard gives deny with exit 2; a normal command is unaffected; timing does not depend on machine load.
+- [ ] **#T65 — Guard hook timeout denies the command.** A guard hook that runs past its time limit is treated as allow today (fail-open): a command built to stall a guard gets through (two reviews showed it). The dispatcher sets its own deadline below the harness limit and answers deny with a plain reason when a guard has not decided in time; each guard also refuses input above a size it cannot inspect. Tests: a stalled guard gives deny with exit 2; a normal command is unaffected; timing does not depend on machine load.
   planned: 2026-12-13
   by: plugin CEO
 
@@ -31,11 +31,11 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
   planned: 2026-12-17
   by: plugin CEO
 
-- [ ] **#T61 — Credential store: agents cannot write or delete entries.** The credential store guard denies reads and cmdkey writes, but not CredWrite/CredDelete, New-/Remove-StoredCredential, keyring set/delete, security add-/delete-generic-password, secret-tool store/clear, or interpreter code doing the same. Deny every agent write or delete of any entry (the owner path is store-secret.ps1). Reads of names, exists and text mentions stay allowed. A consuming project relies on this for an owner-only ON switch. Fixtures: each write form denied, each mention allowed.
+- [ ] **#T61 — Credential store: agents cannot write or delete entries.** The credential store guard denies reads and cmdkey writes, but not CredWrite/CredDelete, New-/Remove-StoredCredential, keyring set/delete, security add-/delete-generic-password, secret-tool store/clear, or interpreter code doing the same. Deny every agent write or delete of any entry (the owner path is store-secret.ps1). Reads of names, exists and text mentions stay allowed. Fixtures: each write form denied, each mention allowed.
   planned: 2026-12-12
   by: plugin CEO
 
-- [ ] **#T60 — Shared ledger repo: locked writes, no stash.** Uncommitted edits of two sessions in a shared ledger checkout were swept into a stash by a pull with autostash. (1) task.mjs and the ledger tools take the desk's intent lock, commit only their own file and pull with plain rebase. (2) A guard refuses git stash, --autostash, reset --hard, checkout of files and clean in a repo that holds a ledger. (3) A hand edit left uncommitted is refused at the next ledger write by another tool, naming the file. Need the lock's path and format from the desk. Tests for each refusal.
+- [ ] **#T60 — Shared ledger repo: locked writes, no stash.** Uncommitted edits of two sessions in a shared ledger checkout were swept into a stash by a pull with autostash. (1) task.mjs and the ledger tools take the desk's intent lock, commit only their own file and pull with plain rebase. (2) A guard refuses git stash, --autostash, reset --hard, checkout of files and clean in a repo that holds a ledger. (3) A hand edit left uncommitted is refused at the next ledger write by another tool, naming the file. Tests for each refusal.
   planned: 2026-12-15
   by: plugin CEO
 
@@ -47,11 +47,11 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
   planned: 2026-12-14
   by: plugin CEO
 
-- [ ] **#T57 — Ledger: title lint, duplicate refusal, parent tasks.** Owner: the board is unreadable. Enforced in task.mjs add/set and the ledger pre-commit, for new and changed entries only. (1) Title is a short label, 8 to 60 chars, no ids, SHAs, paths or code names; refusal suggests a short form. (2) add refuses a near match of an open task and names it; exits are --parent or --not-dup with a reason. (3) parent field; a parent closes only when its children are closed. (4) A read-only report per ledger of long titles and duplicate clusters. Negative tests for each.
+- [ ] **#T57 — Ledger: title lint, duplicate refusal, parent tasks.** Enforced in task.mjs add/set and the ledger pre-commit, for new and changed entries only. (1) Title is a short label, 8 to 60 chars, no ids, SHAs, paths or code names; refusal suggests a short form. (2) add refuses a near match of an open task and names it; exits are --parent or --not-dup with a reason. (3) parent field; a parent closes only when its children are closed. (4) A read-only report per ledger of long titles and duplicate clusters. Negative tests for each.
   planned: 2026-12-15
   by: plugin CEO
 
-- [ ] **#T56 — Drive proofs: custom driver per app, and a UI task closes only with proof.** Owner: each app uses efficient global or custom drivers for proofs. (1) maple.config.json drive.driver names a per-app driver script for flows the shared drive CLI cannot reach; it writes the same proof.json contract and runs under a time cap. (2) task.mjs done refuses a task tagged ui without a passing proof.json for that task at or after the landed SHA; no flag skips it. (3) One browser per run, fixtures over live login. Negative tests: no proof, failed proof, proof older than the SHA.
+- [ ] **#T56 — Drive proofs: custom driver per app, and a UI task closes only with proof.** (1) maple.config.json drive.driver names a per-app driver script for flows the shared drive CLI cannot reach; it writes the same proof.json contract and runs under a time cap. (2) task.mjs done refuses a task tagged ui without a passing proof.json for that task at or after the landed SHA; no flag skips it. (3) One browser per run, fixtures over live login. Negative tests: no proof, failed proof, proof older than the SHA.
   planned: 2026-12-16
   by: plugin CEO
 
@@ -78,18 +78,6 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 - [ ] **#T50 — Gate: plugin-only config keys do not widen the affected set.** One added line under maplework in maple.config.json made a consuming project's ci:gate treat everything as affected (26+ minutes under the machine lock). The affected-set logic compares config by key: a change confined to keys no check reads (maplework.*, tickets) widens nothing; any other key keeps today's full run. Unknown keys fail closed. Tests for both.
   planned: 2026-12-14
   by: plugin CEO
-
-- [x] **#T49 — Ledger: a commit cannot drop open tasks in bulk.** One commit removed 317 tasks (137 open) from a consuming project's tasks.md and nothing caught it for 19 hours. check-ledger --staged, the ledger guard and the intent-repo pre-commit hook refuse a change where open tasks present before are gone afterwards without being closed or cancelled (more than 3 in one change), naming the ids. Tests: bulk loss refused, a normal close and sweep pass.
-  planned: 2026-12-11
-  by: plugin CEO
-  landed: b38def229d
-  status: done
-
-- [x] **#T48 — Guard: agents cannot read session inbox keys or write session pipes.** A desk will deliver owner messages into running sessions through each session's local inbox. Deny agents any read of the per-session key files and the session map under the Claude config dir, and any direct write to a session message pipe, in every shell and file tool; the desk process is the only writer. Fixtures for read, copy, glob and script forms.
-  planned: 2026-12-12
-  by: plugin CEO
-  landed: 8c9c800714
-  status: done
 
 - [ ] **#T47 — Tickets: 5-minute one-line progress log, enforced by a block.** Heartbeat default 5 minutes (D108). In block mode a bound session whose last log is older than that is denied its next write or commit until it logs; the log is one line with a length cap, 'nothing new' allowed; waiting sessions are exempt. Block becomes the default mode wherever a desk serves the project. A fast-tier check fails when a project turns tickets off or to warn. Tests for each.
   planned: 2026-12-12
