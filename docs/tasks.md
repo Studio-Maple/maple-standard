@@ -15,6 +15,10 @@ A `#T` is for real future work, not a band-aid over rot you could fix now.
 
 ## Inbox
 
+- [ ] **#T65 — Guard hook timeout denies the command.** A guard hook that runs past its time limit is treated as allow today (fail-open): a command built to stall a guard gets through, as two reviews showed (keyring flag run, 500 KB heredoc run). The dispatcher sets its own deadline below the harness limit and answers deny with a plain reason when a guard has not decided in time; each guard also refuses input above a size it cannot inspect. Tests: a stalled guard gives deny with exit 2; a normal command is unaffected; timing does not depend on machine load.
+  planned: 2026-12-13
+  by: plugin CEO
+
 - [ ] **#T64 — Machine gate lock: first come, first served.** The machine gate lock has no queue: when the slot frees, whichever waiter polls first takes it, so a repo that launches gates back to back starves the others (a land waited 25 minutes behind three runs of another repo). Each waiter takes a numbered ticket in the lock dir; a freed slot goes to the lowest live ticket; a ticket whose pid is dead is dropped. Built with #T51. Tests: two waiters keep their order, a dead waiter is skipped.
   planned: 2026-12-13
   by: plugin CEO
